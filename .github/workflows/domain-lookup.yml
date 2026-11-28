@@ -22,5 +22,5 @@ jobs:
             ip=$(dig +short A "$d" | tr '\n' ' '); ns=$(dig +short NS "$d" | head -2 | tr '\n' ' ')
             page=$(curl -s -L --max-time 15 -o /tmp/p.html -w "%{http_code} %{url_effective}" "https://$d/" || echo "no answer")
             title=$(python3 -c "import re;s=open('/tmp/p.html',errors='ignore').read();m=re.search(r'<title[^>]*>(.*?)</title>',s,re.S|re.I);print((m.group(1).strip() if m else '')[:80], '| webador' if 'jwwb' in s or 'webador' in s.lower() else '', '| cloudflare-pages' if 'fv-' in s else '')" 2>/dev/null)
-            echo "WHERE $d ip=[$ip] ns=[$ns] https=[$page] title=[$title]"; rm -f /tmp/p.html
+            mx=$(dig +short MX "$d" | tr '\n' ' '); echo "WHERE $d mx=[$mx] ip=[$ip] ns=[$ns] https=[$page] title=[$title]"; rm -f /tmp/p.html
           done
