@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       site:
-        description: 'Site id (frantz, vardman, houstonroof, summerlinroof, victor, alliance, mikos, delicias, bayou, greatminds)'
+        description: 'Site id (frantz, vardman, houstonroof, summerlinroof, victor, alliance, mikos, bayou, greatminds)'
         required: true
 permissions: { contents: read }
 jobs:

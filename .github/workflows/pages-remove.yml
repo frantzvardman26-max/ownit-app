@@ -1,0 +1,32 @@
+name: Remove a retired website (Cloudflare Pages project)
+# Takes a retired site fully offline: detaches its custom domains, then deletes the Pages project.
+# Only for a site Frantz has retired. Type the project name twice (project + confirm) so nothing is removed by accident.
+on:
+  workflow_dispatch:
+    inputs:
+      project: {description: 'Pages project to remove, e.g. fv-delicias', required: true}
+      confirm: {description: 'Type the project name again', required: true}
+permissions: {contents: read}
+jobs:
+  remove:
+    runs-on: ubuntu-latest
+    env:
+      T: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      A: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      P: ${{ inputs.project }}
+      C: ${{ inputs.confirm }}
+    steps:
+      - run: |
+          set -euo pipefail
+          echo "$P" | grep -Eq '^fv-[a-z0-9-]+$' || { echo "::error::Only retired business sites (fv-...) can be removed here"; exit 1; }
+          [ "$P" = "$C" ] || { echo "::error::The two names don't match"; exit 1; }
+          api() { curl -sS -H "Authorization: Bearer $T" -H "Content-Type: application/json" "$@"; }
+          B="https://api.cloudflare.com/client/v4/accounts/$A/pages/projects/$P"
+          for d in $(api "$B/domains" | jq -r '.result[]?.name'); do echo "detach $d: $(api -X DELETE "$B/domains/$d" | jq -c '{success, errors}')"; done
+          # a project with many deployments must have them removed first; delete all but the live one, then the project
+          for i in $(seq 1 10); do
+            ids=$(api "$B/deployments?per_page=25" | jq -r '.result[]? | select(.aliases == null or (.aliases | length) == 0) | .id'); [ -n "$ids" ] || break
+            for id in $ids; do api -X DELETE "$B/deployments/$id?force=true" > /dev/null; done
+          done
+          R=$(api -X DELETE "$B"); echo "delete project: $(echo "$R" | jq -c '{success, errors}')"
+          [ "$(echo "$R" | jq -r .success)" = true ] || exit 1
