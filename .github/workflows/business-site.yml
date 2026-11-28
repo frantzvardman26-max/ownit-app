@@ -20,7 +20,9 @@ jobs:
       - name: Publish fv-${{ inputs.site }}
         run: |
           echo "$SITE" | grep -Eq '^[a-z]+$' && [ -d "sites/built/$SITE" ] || { echo "::error::Unknown site $SITE"; exit 1; }
-          cp sites/forms.js "sites/built/$SITE/forms.js"; cd "sites/built/$SITE"
+          # sites/onepage/<id> (the one-page version) wins when it exists; otherwise the full rebuilt site in sites/built/<id>
+          D="sites/built/$SITE"; [ -d "sites/onepage/$SITE" ] && D="sites/onepage/$SITE"; echo "Deploying $D"
+          cp sites/forms.js "$D/forms.js"; cd "$D"
           npx --yes wrangler@3 pages project list | grep -q "fv-$SITE " || npx --yes wrangler@3 pages project create "fv-$SITE" --production-branch main
           npx --yes wrangler@3 pages deploy . --project-name "fv-$SITE" --branch main --commit-dirty=true
           echo "Live: https://fv-$SITE.pages.dev"
