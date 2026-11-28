@@ -1,0 +1,23 @@
+name: pages-domain
+# Attaches a custom domain to a Pages project (stays "pending" until the domain's DNS points at Cloudflare). Also lists status.
+on:
+  workflow_dispatch:
+    inputs:
+      project: {required: true}
+      domain: {required: true}
+permissions: {contents: read}
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          T: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          A: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          P: ${{ inputs.project }}
+          D: ${{ inputs.domain }}
+        run: |
+          echo "$P" | grep -Eq '^[a-z0-9-]+$' && echo "$D" | grep -Eq '^[a-z0-9.-]+$' || { echo "::error::bad input"; exit 1; }
+          api=https://api.cloudflare.com/client/v4/accounts/$A/pages/projects/$P/domains
+          curl -s -X PATCH -H "Authorization: Bearer $T" $api/$D | jq -c '{retry: .success, errors}'
+          curl -s -X POST -H "Authorization: Bearer $T" -H "Content-Type: application/json" $api -d "{\"name\":\"$D\"}" | jq -c '{success, errors}'
+          curl -s -H "Authorization: Bearer $T" $api | jq -r '.result[] | "\(.name) | \(.status) | \(.validation_data.status // "")"'
