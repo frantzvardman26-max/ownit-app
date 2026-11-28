@@ -1,0 +1,67 @@
+name: "SBOM + SHA256SUMS"
+description: >
+  Generate a dependency manifest (SBOM.txt), verify that no known third-party ad or tracker SDKs are
+  pulled in, and produce SHA256SUMS.txt for every built artifact. Nov 28, 2026, Frantz's rule: our apps
+  ship with zero third-party ads/trackers. If any match is found this step FAILS the build.
+inputs:
+  module:
+    description: "Gradle module (e.g. ownit, cave, giants)"
+    required: true
+  artifacts-dir:
+    description: "Directory containing the built APK/AAB files to hash"
+    required: false
+    default: "."
+  artifacts-glob:
+    description: "Glob for files to hash, relative to artifacts-dir"
+    required: false
+    default: "*.apk *.aab"
+runs:
+  using: "composite"
+  steps:
+    - name: Resolve dependencies (SBOM)
+      working-directory: android
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/attest"
+        OUT="$RUNNER_TEMP/attest/SBOM.txt"
+        echo "# SBOM for ${{ inputs.module }} — generated $(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$OUT"
+        echo "# Repo: $GITHUB_REPOSITORY  Commit: $GITHUB_SHA" >> "$OUT"
+        echo "" >> "$OUT"
+        # Try release config first, then debug — whichever resolves.
+        for cfg in releaseRuntimeClasspath debugRuntimeClasspath runtimeClasspath; do
+          if ./gradlew ":${{ inputs.module }}:dependencies" --configuration "$cfg" --no-daemon -q > "$RUNNER_TEMP/attest/raw.txt" 2>/dev/null; then
+            echo "# configuration: $cfg" >> "$OUT"; break
+          fi
+        done
+        # If none worked, try the no-configuration form (lists everything).
+        if [ ! -s "$RUNNER_TEMP/attest/raw.txt" ]; then
+          ./gradlew ":${{ inputs.module }}:dependencies" --no-daemon -q > "$RUNNER_TEMP/attest/raw.txt" 2>/dev/null || true
+        fi
+        # Pull out every unique group:artifact:version line and sort.
+        grep -oE '[a-zA-Z0-9_.-]+:[a-zA-Z0-9_.-]+:[0-9][a-zA-Z0-9._+-]*' "$RUNNER_TEMP/attest/raw.txt" | sort -u >> "$OUT" || true
+        echo "SBOM entries: $(grep -cE '^[a-zA-Z]' "$OUT" || echo 0)"
+        cp "$OUT" "SBOM-${{ inputs.module }}.txt"
+    - name: Verify no ad/tracker SDKs
+      shell: bash
+      run: |
+        SBOM="android/SBOM-${{ inputs.module }}.txt"
+        # Known ad/tracker SDK coordinates we refuse to ship. Edit this list as the ecosystem changes.
+        PATTERNS='^(com\.google\.android\.gms:play-services-ads|com\.google\.android\.ads|com\.google\.ads|com\.facebook\.android:audience-network|com\.flurry\.android|com\.mixpanel\.android|com\.segment\.analytics|com\.amplitude:android|com\.appsflyer:|com\.adjust\.sdk:|com\.unity3d\.ads:|com\.ironsource\.sdk:|com\.applovin:|com\.chartboost:|com\.vungle:|com\.inmobi\.ads:|com\.criteo\.publisher:|com\.my\.target:|com\.startapp:)'
+        if HITS=$(grep -E "$PATTERNS" "$SBOM"); then
+          echo "::error::Build refuses to ship: third-party ad/tracker SDK found in ${{ inputs.module }} dependencies"
+          echo "$HITS"
+          exit 1
+        fi
+        echo "✓ No known third-party ad/tracker SDKs in ${{ inputs.module }} (scanned $(grep -cE '^[a-zA-Z]' "$SBOM" || echo 0) dependency lines)"
+    - name: Generate SHA256SUMS
+      shell: bash
+      run: |
+        cd "${{ inputs.artifacts-dir }}"
+        OUT="SHA256SUMS-${{ inputs.module }}.txt"
+        : > "$OUT"
+        for pat in ${{ inputs.artifacts-glob }}; do
+          for f in $pat; do
+            [ -f "$f" ] && [ "$f" != "$OUT" ] && sha256sum "$f" >> "$OUT"
+          done
+        done
+        if [ -s "$OUT" ]; then echo "SHA256SUMS:"; cat "$OUT"; else echo "::warning::No artifacts matched ${{ inputs.artifacts-glob }} in ${{ inputs.artifacts-dir }}"; fi

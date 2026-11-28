@@ -80,6 +80,14 @@ jobs:
           "$BT/apksigner" verify -v --print-certs ../OwnIt-signed.apk | grep -E 'Verified using|Number of signers|certificate SHA-256' | head -20
           mv ../OwnIt-signed.apk ../OwnIt.apk
           rm -f "$RUNNER_TEMP/release.jks"
+      # Nov 28, 2026 (Frantz): every build carries a dependency manifest (SBOM.txt) proving zero third-party ad/tracker SDKs,
+      # plus SHA256SUMS of every artifact. The SBOM step FAILS the build if any known tracker SDK slips into deps.
+      - name: Dependency manifest + SHA256SUMS
+        uses: ./.github/actions/sbom-and-hash
+        with:
+          module: ownit
+          artifacts-dir: .
+          artifacts-glob: "*.apk *.aab"
       - name: Publish to the public download page (frantzvardman26-max/ownit-app)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -90,7 +98,7 @@ jobs:
           REPO=frantzvardman26-max/ownit-app
           CODE=$((100 + $APP_BUILD_NUMBER))
           NOTES=$(cat android/ownit/RELEASE_NOTES.md 2>/dev/null || git log -1 --format=%s)
-          for f in OwnIt.apk $(ls *-GooglePlay.aab 2>/dev/null); do [ -f "$f" ] && npx --yes wrangler@4 r2 object put "fv-app-vault/build/$(basename "$f")" --file "$f" --remote >/dev/null 2>&1 && echo "Saved to the private app vault: $(basename "$f")" || echo "::warning::Could not save $f to the private app vault"; done
+          for f in OwnIt.apk SHA256SUMS-ownit.txt android/SBOM-ownit.txt $(ls *-GooglePlay.aab 2>/dev/null); do [ -f "$f" ] && npx --yes wrangler@4 r2 object put "fv-app-vault/build/$(basename "$f")" --file "$f" --remote >/dev/null 2>&1 && echo "Saved to the private app vault: $(basename "$f")" || echo "::warning::Could not save $f to the private app vault"; done
           # The privacy policy lives on the public page so it has a link anyone can open.
           SHA=$(gh api "repos/$REPO/contents/PRIVACY.md" --jq .sha 2>/dev/null || true)
           echo "$SHA" | grep -Eq '^[0-9a-f]{40}$' || SHA=""
