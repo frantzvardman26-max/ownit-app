@@ -27,20 +27,34 @@ runs:
         echo "# SBOM for ${{ inputs.module }} — generated $(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$OUT"
         echo "# Repo: $GITHUB_REPOSITORY  Commit: $GITHUB_SHA" >> "$OUT"
         echo "" >> "$OUT"
-        # Try release config first, then debug — whichever resolves.
-        for cfg in releaseRuntimeClasspath debugRuntimeClasspath runtimeClasspath; do
-          if ./gradlew ":${{ inputs.module }}:dependencies" --configuration "$cfg" --no-daemon -q > "$RUNNER_TEMP/attest/raw.txt" 2>/dev/null; then
+        # Try release first, then debug, then common product-flavor configs (giants has free/gold flavors, etc.), then everything.
+        RAW="$RUNNER_TEMP/attest/raw.txt"
+        : > "$RAW"
+        for cfg in releaseRuntimeClasspath debugRuntimeClasspath \
+                   freeReleaseRuntimeClasspath goldReleaseRuntimeClasspath \
+                   freeDebugRuntimeClasspath goldDebugRuntimeClasspath \
+                   runtimeClasspath; do
+          : > "$RAW"  # fresh file per attempt so a failed attempt's stdout doesn't bleed into the next
+          if ./gradlew ":${{ inputs.module }}:dependencies" --configuration "$cfg" --no-daemon -q > "$RAW" 2>/dev/null && [ -s "$RAW" ]; then
             echo "# configuration: $cfg" >> "$OUT"; break
           fi
         done
-        # If none worked, try the no-configuration form (lists everything).
-        if [ ! -s "$RUNNER_TEMP/attest/raw.txt" ]; then
-          ./gradlew ":${{ inputs.module }}:dependencies" --no-daemon -q > "$RUNNER_TEMP/attest/raw.txt" 2>/dev/null || true
+        # If none resolved, list every configuration (noisier but always works).
+        if [ ! -s "$RAW" ]; then
+          ./gradlew ":${{ inputs.module }}:dependencies" --no-daemon -q > "$RAW" 2>/dev/null || true
+          echo "# configuration: (all — no single classpath resolved)" >> "$OUT"
         fi
         # Pull out every unique group:artifact:version line and sort.
-        grep -oE '[a-zA-Z0-9_.-]+:[a-zA-Z0-9_.-]+:[0-9][a-zA-Z0-9._+-]*' "$RUNNER_TEMP/attest/raw.txt" | sort -u >> "$OUT" || true
-        echo "SBOM entries: $(grep -cE '^[a-zA-Z]' "$OUT" || echo 0)"
+        grep -oE '[a-zA-Z0-9_.-]+:[a-zA-Z0-9_.-]+:[0-9][a-zA-Z0-9._+-]*' "$RAW" | sort -u >> "$OUT" || true
+        ENTRIES=$(grep -cE '^[a-zA-Z]' "$OUT" || echo 0)
+        echo "SBOM entries: $ENTRIES"
         cp "$OUT" "SBOM-${{ inputs.module }}.txt"
+        # Sanity: a real Android module always has dozens of transitive deps. Fewer than 5 means gradle resolved nothing
+        # and the ad-SDK check that follows would pass vacuously — fail loud instead of passing silent.
+        if [ "$ENTRIES" -lt 5 ]; then
+          echo "::error::SBOM for ${{ inputs.module }} has only $ENTRIES entries — gradle resolved no classpath for this module. Fix the module name or the configuration list in .github/actions/sbom-and-hash/action.yml before shipping; refusing to vouch for an empty manifest."
+          exit 1
+        fi
     - name: Verify no ad/tracker SDKs
       shell: bash
       run: |
