@@ -56,6 +56,14 @@ jobs:
           cd "$T" && git init -q && git checkout -q -b ph-screens && git add -A
           git -c user.name=ci -c user.email=ci@example.com commit -qm "screens"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ph-screens || echo "::warning::Couldn't push screenshots"
+      # Nov 28, 2026 (Frantz): every build carries a dependency manifest (SBOM.txt) proving zero third-party ad/tracker SDKs,
+      # plus SHA256SUMS of every artifact. The SBOM step FAILS the build if any known ad/tracker SDK slips into deps.
+      - name: Dependency manifest + SHA256SUMS
+        uses: ./.github/actions/sbom-and-hash
+        with:
+          module: posthub
+          artifacts-dir: .
+          artifacts-glob: "*.apk *.aab"
       - name: Public download page (frantzvardman26-max/ownit-app, tag "posthub", never marked latest so Own It's updater is unaffected)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -67,3 +75,6 @@ jobs:
           REPO=frantzvardman26-max/ownit-app
           gh release delete posthub -R "$REPO" -y --cleanup-tag || true
           for f in PostHub.apk; do [ -f "$f" ] && npx --yes wrangler@4 r2 object put "fv-app-vault/build/$(basename "$f")" --file "$f" --remote >/dev/null 2>&1 && echo "Saved to the private app vault: $(basename "$f")" || echo "::warning::Could not save $f to the private app vault"; done
+          # Nov 28, 2026 (Frantz): dependency manifest + SHA256SUMS land next to the APK so every download is verifiable and provably ad/tracker-free.
+          [ -f SHA256SUMS-posthub.txt ] && npx --yes wrangler@4 r2 object put "fv-app-vault/build/SHA256SUMS-posthub.txt" --file SHA256SUMS-posthub.txt --remote >/dev/null 2>&1 && echo "Saved SHA256SUMS-posthub.txt" || echo "::warning::Could not save SHA256SUMS-posthub.txt"
+          [ -f android/SBOM-posthub.txt ] && npx --yes wrangler@4 r2 object put "fv-app-vault/build/SBOM-posthub.txt" --file android/SBOM-posthub.txt --remote >/dev/null 2>&1 && echo "Saved SBOM-posthub.txt" || echo "::warning::Could not save SBOM-posthub.txt"

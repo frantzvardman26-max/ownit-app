@@ -47,6 +47,14 @@ jobs:
           done
           cp leadhunter/build/outputs/apk/debug/leadhunter-debug.apk ../LeadHunter.apk
           ls -la ../LeadHunter.apk
+      # Nov 28, 2026 (Frantz): every build carries a dependency manifest (SBOM.txt) proving zero third-party ad/tracker SDKs,
+      # plus SHA256SUMS of every artifact. The SBOM step FAILS the build if any known ad/tracker SDK slips into deps.
+      - name: Dependency manifest + SHA256SUMS
+        uses: ./.github/actions/sbom-and-hash
+        with:
+          module: leadhunter
+          artifacts-dir: .
+          artifacts-glob: "*.apk *.aab"
       - name: Publish to the public download page (frantzvardman26-max/leadhunter-app)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -59,6 +67,9 @@ jobs:
           NOTES=$(git log -1 --format=%s)
           if ! gh repo view "$REPO" >/dev/null 2>&1; then echo "Public repo $REPO isn't reachable with this token yet, so skipping."; exit 0; fi
           for f in LeadHunter.apk $(ls *-GooglePlay.aab 2>/dev/null); do [ -f "$f" ] && npx --yes wrangler@4 r2 object put "fv-app-vault/build/$(basename "$f")" --file "$f" --remote >/dev/null 2>&1 && echo "Saved to the private app vault: $(basename "$f")" || echo "::warning::Could not save $f to the private app vault"; done
+          # Nov 28, 2026 (Frantz): dependency manifest + SHA256SUMS land next to the APK so every download is verifiable and provably ad/tracker-free.
+          [ -f SHA256SUMS-leadhunter.txt ] && npx --yes wrangler@4 r2 object put "fv-app-vault/build/SHA256SUMS-leadhunter.txt" --file SHA256SUMS-leadhunter.txt --remote >/dev/null 2>&1 && echo "Saved SHA256SUMS-leadhunter.txt" || echo "::warning::Could not save SHA256SUMS-leadhunter.txt"
+          [ -f android/SBOM-leadhunter.txt ] && npx --yes wrangler@4 r2 object put "fv-app-vault/build/SBOM-leadhunter.txt" --file android/SBOM-leadhunter.txt --remote >/dev/null 2>&1 && echo "Saved SBOM-leadhunter.txt" || echo "::warning::Could not save SBOM-leadhunter.txt"
           # No public copies: remove every release here (the app lives in the private vault).
           # (Sort by version number: GitHub gives every release here the same date.)
           gh release list -R "$REPO" --limit 50 --json tagName -q '.[].tagName' | grep -E '^v[0-9]+$' | sort -V -r \

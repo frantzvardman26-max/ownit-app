@@ -119,6 +119,14 @@ jobs:
             git commit -m "Safe to Spend: database schema snapshot [skip ci]"
             git pull --rebase -q origin main && git push -q origin HEAD:main || echo "::warning::Couldn't save the schema snapshot"
           fi
+      # Nov 28, 2026 (Frantz): every build carries a dependency manifest (SBOM.txt) proving zero third-party ad/tracker SDKs,
+      # plus SHA256SUMS of every artifact. The SBOM step FAILS the build if any known ad/tracker SDK slips into deps.
+      - name: Dependency manifest + SHA256SUMS
+        uses: ./.github/actions/sbom-and-hash
+        with:
+          module: safetospend
+          artifacts-dir: .
+          artifacts-glob: "*.apk *.aab"
       - name: Public download page (frantzvardman26-max/ownit-app, tag "safetospend", never marked latest so Own It's updater is unaffected)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -129,6 +137,9 @@ jobs:
           REPO=frantzvardman26-max/ownit-app
           gh release delete safetospend -R "$REPO" -y --cleanup-tag || true
           for f in SafeToSpend.apk $(ls *-GooglePlay.aab 2>/dev/null); do [ -f "$f" ] && npx --yes wrangler@4 r2 object put "fv-app-vault/build/$(basename "$f")" --file "$f" --remote >/dev/null 2>&1 && echo "Saved to the private app vault: $(basename "$f")" || echo "::warning::Could not save $f to the private app vault"; done
+          # Nov 28, 2026 (Frantz): dependency manifest + SHA256SUMS land next to the APK so every download is verifiable and provably ad/tracker-free.
+          [ -f SHA256SUMS-safetospend.txt ] && npx --yes wrangler@4 r2 object put "fv-app-vault/build/SHA256SUMS-safetospend.txt" --file SHA256SUMS-safetospend.txt --remote >/dev/null 2>&1 && echo "Saved SHA256SUMS-safetospend.txt" || echo "::warning::Could not save SHA256SUMS-safetospend.txt"
+          [ -f android/SBOM-safetospend.txt ] && npx --yes wrangler@4 r2 object put "fv-app-vault/build/SBOM-safetospend.txt" --file android/SBOM-safetospend.txt --remote >/dev/null 2>&1 && echo "Saved SBOM-safetospend.txt" || echo "::warning::Could not save SBOM-safetospend.txt"
       - name: Refresh the F-Droid library so phones see this update
         if: success()
         env:

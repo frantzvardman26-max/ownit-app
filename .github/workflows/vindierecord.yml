@@ -47,6 +47,14 @@ jobs:
         run: |
           chmod +x gradlew
           for i in 1 2 3; do ./gradlew :vindierecord:testDebugUnitTest --no-daemon && break; [ $i = 3 ] && exit 1; echo "Tests could not run (often a download limit); trying again in 90s"; sleep 90; done
+      # Nov 28, 2026 (Frantz): every build carries a dependency manifest (SBOM.txt) proving zero third-party ad/tracker SDKs,
+      # plus SHA256SUMS of every artifact. The SBOM step FAILS the build if any known ad/tracker SDK slips into deps.
+      - name: Dependency manifest + SHA256SUMS
+        uses: ./.github/actions/sbom-and-hash
+        with:
+          module: vindierecord
+          artifacts-dir: .
+          artifacts-glob: "*.apk *.aab"
       - name: "Save to the private app vault only (owner-only app, no public page, no F-Droid)"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -55,6 +63,9 @@ jobs:
         run: |
           # Owner-only: the file goes to the private vault and nowhere public.
           npx --yes wrangler@4 r2 object put "fv-app-vault/build/VindieRecord.apk" --file VindieRecord.apk --remote >/dev/null 2>&1 || { echo "::error::Could not save to the vault"; exit 1; }
+          # Nov 28, 2026 (Frantz): dependency manifest + SHA256SUMS land next to the APK so every download is verifiable and provably ad/tracker-free.
+          [ -f SHA256SUMS-vindierecord.txt ] && npx --yes wrangler@4 r2 object put "fv-app-vault/build/SHA256SUMS-vindierecord.txt" --file SHA256SUMS-vindierecord.txt --remote >/dev/null 2>&1 && echo "Saved SHA256SUMS-vindierecord.txt" || echo "::warning::Could not save SHA256SUMS-vindierecord.txt"
+          [ -f android/SBOM-vindierecord.txt ] && npx --yes wrangler@4 r2 object put "fv-app-vault/build/SBOM-vindierecord.txt" --file android/SBOM-vindierecord.txt --remote >/dev/null 2>&1 && echo "Saved SBOM-vindierecord.txt" || echo "::warning::Could not save SBOM-vindierecord.txt"
           npx --yes wrangler@4 r2 object put "fv-app-vault/repo/VindieRecord.apk" --file VindieRecord.apk --remote >/dev/null 2>&1 || { echo "::error::Could not save the Free Lane copy"; exit 1; }
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1); B=$("$BT/aapt2" dump badging VindieRecord.apk | head -1)
           VC=$(echo "$B" | sed -E "s/.* versionCode='([^']+)'.*/\1/"); VN=$(echo "$B" | sed -E "s/.* versionName='([^']+)'.*/\1/")

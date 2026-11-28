@@ -58,12 +58,23 @@ jobs:
           done
           unzip -l MsvAssociation.apk | grep -qi "com/google/android/gms" && { echo "::error::Google Play services found"; exit 1; } || true
           echo "OK"
+      # Nov 28, 2026 (Frantz): every build carries a dependency manifest (SBOM.txt) proving zero third-party ad/tracker SDKs,
+      # plus SHA256SUMS of every artifact. The SBOM step FAILS the build if any known ad/tracker SDK slips into deps.
+      - name: Dependency manifest + SHA256SUMS
+        uses: ./.github/actions/sbom-and-hash
+        with:
+          module: msvassociation
+          artifacts-dir: .
+          artifacts-glob: "*.apk *.aab"
       - name: Save to the private app vault (owner-only listing)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           npx --yes wrangler@4 r2 object put "fv-app-vault/build/MsvAssociation.apk" --file MsvAssociation.apk --remote >/dev/null 2>&1 || { echo "::error::Could not save to the vault"; exit 1; }
+          # Nov 28, 2026 (Frantz): dependency manifest + SHA256SUMS land next to the APK so every download is verifiable and provably ad/tracker-free.
+          [ -f SHA256SUMS-msvassociation.txt ] && npx --yes wrangler@4 r2 object put "fv-app-vault/build/SHA256SUMS-msvassociation.txt" --file SHA256SUMS-msvassociation.txt --remote >/dev/null 2>&1 && echo "Saved SHA256SUMS-msvassociation.txt" || echo "::warning::Could not save SHA256SUMS-msvassociation.txt"
+          [ -f android/SBOM-msvassociation.txt ] && npx --yes wrangler@4 r2 object put "fv-app-vault/build/SBOM-msvassociation.txt" --file android/SBOM-msvassociation.txt --remote >/dev/null 2>&1 && echo "Saved SBOM-msvassociation.txt" || echo "::warning::Could not save SBOM-msvassociation.txt"
           npx --yes wrangler@4 r2 object put "fv-app-vault/repo/MsvAssociation.apk" --file MsvAssociation.apk --remote >/dev/null 2>&1 || { echo "::error::Could not save the Free Lane copy"; exit 1; }
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1); B=$("$BT/aapt2" dump badging MsvAssociation.apk | head -1)
           VC=$(echo "$B" | sed -E "s/.* versionCode='([^']+)'.*/\1/"); VN=$(echo "$B" | sed -E "s/.* versionName='([^']+)'.*/\1/")

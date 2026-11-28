@@ -61,12 +61,23 @@ jobs:
             if echo "$PERMS" | grep -Eq "LOCATION|CONTACTS|RECORD_AUDIO|SMS|CALL_LOG|READ_PHONE|GET_ACCOUNTS|READ_EXTERNAL|READ_MEDIA|BLUETOOTH_SCAN|BODY_SENSORS"; then echo "::error::A sensitive permission was found in $A"; exit 1; fi
           done
           echo "OK: no internet permission"
+      # Nov 28, 2026 (Frantz): every build carries a dependency manifest (SBOM.txt) proving zero third-party ad/tracker SDKs,
+      # plus SHA256SUMS of every artifact. The SBOM step FAILS the build if any known ad/tracker SDK slips into deps.
+      - name: Dependency manifest + SHA256SUMS
+        uses: ./.github/actions/sbom-and-hash
+        with:
+          module: authenticator
+          artifacts-dir: .
+          artifacts-glob: "*.apk *.aab"
       - name: Save to the private app vault (owner download only)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           npx --yes wrangler@4 r2 object put "fv-app-vault/build/VindieAuthenticator.apk" --file VindieAuthenticator.apk --remote >/dev/null 2>&1 && echo "Saved to the private app vault" || { echo "::error::Could not save to the private app vault"; exit 1; }
+          # Nov 28, 2026 (Frantz): dependency manifest + SHA256SUMS land next to the APK so every download is verifiable and provably ad/tracker-free.
+          [ -f SHA256SUMS-authenticator.txt ] && npx --yes wrangler@4 r2 object put "fv-app-vault/build/SHA256SUMS-authenticator.txt" --file SHA256SUMS-authenticator.txt --remote >/dev/null 2>&1 && echo "Saved SHA256SUMS-authenticator.txt" || echo "::warning::Could not save SHA256SUMS-authenticator.txt"
+          [ -f android/SBOM-authenticator.txt ] && npx --yes wrangler@4 r2 object put "fv-app-vault/build/SBOM-authenticator.txt" --file android/SBOM-authenticator.txt --remote >/dev/null 2>&1 && echo "Saved SBOM-authenticator.txt" || echo "::warning::Could not save SBOM-authenticator.txt"
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1); VC=$("$BT/aapt2" dump badging VindieAuthenticator.apk | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)
           [ -n "$VC" ] && echo "{\"v\":$VC}" > VindieAuthenticator.json && npx --yes wrangler@4 r2 object put "fv-app-vault/build/VindieAuthenticator.json" --file VindieAuthenticator.json --content-type application/json --remote >/dev/null 2>&1 && echo "In-app updates now offer build $VC" || echo "::warning::Could not publish the version for in-app updates"
           rm -f VindieAuthenticator.apk
