@@ -20,10 +20,6 @@ jobs:
         with:
           repository: frantzvardman26-max/3D
           token: ${{ secrets.BUILD_TOKEN }}
-      - name: Pull the current ad/tracker SDK pattern list from the composite action
-        uses: actions/checkout@v5
-        with:
-          path: _ownit_app
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -40,6 +36,7 @@ jobs:
         working-directory: android
         env:
           INCLUDE_SAFETOSPEND: "1"  # same env var the per-app workflow uses so :safetospend: resolves
+          GH_TOKEN: ${{ secrets.BUILD_TOKEN }}  # for the issue-opening fallback at the end
         run: |
           set -u
           chmod +x gradlew
@@ -104,14 +101,13 @@ jobs:
             # Open an issue so it surfaces even if the email notification is missed. Idempotent: reuses the open one if present.
             TITLE="Ad/tracker SDK regression: $FAILED module(s) flagged"
             BODY=$(cat "$REPORT")
-            EXISTING=$(gh issue list -R _ownit_app --label "ad-sdk-regression" --state open --json number --jq '.[0].number' 2>/dev/null || true)
+            REPO="frantzvardman26-max/ownit-app"
+            EXISTING=$(gh issue list -R "$REPO" --label "ad-sdk-regression" --state open --json number --jq '.[0].number' 2>/dev/null || true)
             if [ -n "$EXISTING" ]; then
-              gh issue comment "$EXISTING" -R _ownit_app -b "$BODY" || true
+              gh issue comment "$EXISTING" -R "$REPO" -b "$BODY" || true
             else
-              gh label create "ad-sdk-regression" --color B60205 --description "Weekly SBOM sweep flagged a tracker SDK" -R _ownit_app 2>/dev/null || true
-              gh issue create -R _ownit_app -t "$TITLE" -b "$BODY" -l "ad-sdk-regression" || true
+              gh label create "ad-sdk-regression" --color B60205 --description "Weekly SBOM sweep flagged a tracker SDK" -R "$REPO" 2>/dev/null || true
+              gh issue create -R "$REPO" -t "$TITLE" -b "$BODY" -l "ad-sdk-regression" || true
             fi
             exit 1
           fi
-        env:
-          GH_TOKEN: ${{ secrets.BUILD_TOKEN }}
