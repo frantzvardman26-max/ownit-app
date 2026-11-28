@@ -1,0 +1,117 @@
+name: Ad/tracker SDK regression (weekly sweep across every module)
+# Nov 28, 2026 (Frantz): standing rule — zero third-party ad or tracker SDKs ship in any J & F / Vindie app.
+# The per-app build workflows (via .github/actions/sbom-and-hash) already enforce this at release time, but a
+# release can go weeks between runs. A new library pulling in a tracker as a TRANSITIVE dep would only surface
+# at the next release. This workflow catches it the following Sunday: resolves deps for every module and fails
+# loud if the ad-SDK regex matches anywhere. No actual build — just gradle dependency resolution. Cheap, ~5 min.
+on:
+  schedule:
+    # Sunday 10:00 UTC (Sat 2:00 AM Pacific, Sun 3:00 AM after fall-back) — outside the 9am–noon ET traffic window.
+    - cron: '0 10 * * 0'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write  # if a regression is found, open an issue
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: frantzvardman26-max/3D
+          token: ${{ secrets.BUILD_TOKEN }}
+      - name: Pull the current ad/tracker SDK pattern list from the composite action
+        uses: actions/checkout@v5
+        with:
+          path: _ownit_app
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Keep Gradle between runs
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/wrapper/dists
+            ~/.gradle/caches
+          key: gradle-regression-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle/libs.versions.toml') }}
+          restore-keys: gradle-
+      - name: Scan every module for ad/tracker SDKs
+        working-directory: android
+        env:
+          INCLUDE_SAFETOSPEND: "1"  # same env var the per-app workflow uses so :safetospend: resolves
+        run: |
+          set -u
+          chmod +x gradlew
+          sed -i '/aapt2FromMavenOverride/d' gradle.properties || true
+
+          # Keep this pattern list in SYNC with .github/actions/sbom-and-hash/action.yml. If you add an SDK to
+          # one, add it to both. (A separate workflow could parse it out, but two tiny lists stay honest without
+          # a build step reading another file.)
+          PATTERNS='^(com\.google\.android\.gms:play-services-ads|com\.google\.android\.ads|com\.google\.ads|com\.facebook\.android:audience-network|com\.flurry\.android|com\.mixpanel\.android|com\.segment\.analytics|com\.amplitude:android|com\.appsflyer:|com\.adjust\.sdk:|com\.unity3d\.ads:|com\.ironsource\.sdk:|com\.applovin:|com\.chartboost:|com\.vungle:|com\.inmobi\.ads:|com\.criteo\.publisher:|com\.my\.target:|com\.startapp:)'
+
+          MODULES="ownit leadhunter safepocket crownrush purebeats signalfire clearcheck rexvoice freelane lovly reclaim safetospend bayouburger panel giants cave monkey vdc authenticator vindieid posthub vindie palm vindienews shopapp vindievpn jfstudios vindiemaps vindiebrowser msvassociation playerhq vindiekeys vindierecord app"
+
+          REPORT="$RUNNER_TEMP/regression-report.md"
+          : > "$REPORT"
+          echo "# Ad/tracker SDK weekly sweep — $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$REPORT"
+          echo "" >> "$REPORT"
+          echo "Repo: ${GITHUB_REPOSITORY} · Commit: ${GITHUB_SHA}" >> "$REPORT"
+          echo "" >> "$REPORT"
+
+          FAILED=0
+          for M in $MODULES; do
+            RAW="$RUNNER_TEMP/raw-$M.txt"
+            : > "$RAW"
+            RESOLVED=""
+            for cfg in releaseRuntimeClasspath debugRuntimeClasspath \
+                       freeReleaseRuntimeClasspath goldReleaseRuntimeClasspath \
+                       freeDebugRuntimeClasspath goldDebugRuntimeClasspath \
+                       runtimeClasspath; do
+              : > "$RAW"
+              if ./gradlew ":$M:dependencies" --configuration "$cfg" --no-daemon -q > "$RAW" 2>/dev/null && [ -s "$RAW" ]; then
+                RESOLVED="$cfg"; break
+              fi
+            done
+            if [ -z "$RESOLVED" ]; then
+              ./gradlew ":$M:dependencies" --no-daemon -q > "$RAW" 2>/dev/null || true
+              RESOLVED="all"
+            fi
+            ENTRIES=$(grep -oE '[a-zA-Z0-9_.-]+:[a-zA-Z0-9_.-]+:[0-9][a-zA-Z0-9._+-]*' "$RAW" | sort -u | wc -l)
+            if [ "$ENTRIES" -lt 5 ]; then
+              echo "::warning::$M resolved $ENTRIES entries (gradle may not know this module name — skipping)"
+              echo "- ⚠️  **$M** — only $ENTRIES entries resolved (module name issue?)" >> "$REPORT"
+              continue
+            fi
+            if HITS=$(grep -oE '[a-zA-Z0-9_.-]+:[a-zA-Z0-9_.-]+:[0-9][a-zA-Z0-9._+-]*' "$RAW" | sort -u | grep -E "$PATTERNS"); then
+              echo "::error::AD/TRACKER SDK FOUND in :$M: dependencies"
+              echo "$HITS"
+              echo "- ❌ **$M** (cfg=$RESOLVED, $ENTRIES entries) — FOUND:" >> "$REPORT"
+              echo "$HITS" | sed 's/^/    - /' >> "$REPORT"
+              FAILED=$((FAILED+1))
+            else
+              echo "✓ :$M: clean (cfg=$RESOLVED, $ENTRIES entries)"
+              echo "- ✅ $M (cfg=$RESOLVED, $ENTRIES entries)" >> "$REPORT"
+            fi
+          done
+
+          echo "" >> "$REPORT"
+          echo "Total modules scanned: $(echo $MODULES | wc -w)  |  Failed: $FAILED" >> "$REPORT"
+          cp "$REPORT" "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+          cat "$REPORT"
+
+          if [ "$FAILED" -gt 0 ]; then
+            # Open an issue so it surfaces even if the email notification is missed. Idempotent: reuses the open one if present.
+            TITLE="Ad/tracker SDK regression: $FAILED module(s) flagged"
+            BODY=$(cat "$REPORT")
+            EXISTING=$(gh issue list -R _ownit_app --label "ad-sdk-regression" --state open --json number --jq '.[0].number' 2>/dev/null || true)
+            if [ -n "$EXISTING" ]; then
+              gh issue comment "$EXISTING" -R _ownit_app -b "$BODY" || true
+            else
+              gh label create "ad-sdk-regression" --color B60205 --description "Weekly SBOM sweep flagged a tracker SDK" -R _ownit_app 2>/dev/null || true
+              gh issue create -R _ownit_app -t "$TITLE" -b "$BODY" -l "ad-sdk-regression" || true
+            fi
+            exit 1
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.BUILD_TOKEN }}
