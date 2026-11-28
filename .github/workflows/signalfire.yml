@@ -109,7 +109,7 @@ jobs:
       # Nov 28, 2026 (Frantz): every build carries a dependency manifest (SBOM.txt) proving zero third-party ad/tracker SDKs,
       # plus SHA256SUMS of every artifact. The SBOM step FAILS the build if any known ad/tracker SDK slips into deps.
       - name: Dependency manifest + SHA256SUMS
-        uses: ./.github/actions/sbom-and-hash
+        uses: frantzvardman26-max/ownit-app/.github/actions/sbom-and-hash@main
         with:
           module: signalfire
           artifacts-dir: .
