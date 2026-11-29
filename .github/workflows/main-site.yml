@@ -1,8 +1,63 @@
 name: Main site (frantzmichaelsthilairevardman.com; builds from the private repo at run time)
-on: { workflow_dispatch: {} }
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Deploy even if 3D main hasn't changed since last deploy"
+        type: boolean
+        default: false
+  schedule:
+    # Every 15 min, poll 3D main. If the SHA at HEAD differs from the one cached from the last successful deploy,
+    # the pipeline runs; otherwise the check job exits in seconds. Public repo = free Actions minutes, so polling
+    # costs nothing. Same pattern as shop-verify.yml.
+    - cron: '*/15 * * * *'
 permissions: { contents: read }
 jobs:
+  check:
+    # Decides whether the main site actually needs to be rebuilt this run. Compares 3D main's current SHA against the
+    # SHA cached from the last successful deploy (GitHub Actions cache, keyed by the SHA). Hit = already deployed =
+    # skip. Miss = new commits = run. Manual workflow_dispatch with force=true always runs.
+    runs-on: ubuntu-latest
+    outputs:
+      should_deploy: ${{ steps.decide.outputs.should_deploy }}
+      sha: ${{ steps.sha.outputs.sha }}
+      short_sha: ${{ steps.sha.outputs.short_sha }}
+    steps:
+      - id: sha
+        env:
+          GH_TOKEN: ${{ secrets.BUILD_TOKEN }}
+        run: |
+          SHA=$(gh api repos/frantzvardman26-max/3D/commits/main --jq .sha)
+          echo "sha=$SHA" >> $GITHUB_OUTPUT
+          echo "short_sha=${SHA:0:7}" >> $GITHUB_OUTPUT
+          echo "3D main HEAD: $SHA"
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: .deployed-marker
+          key: main-site-deployed-3d-${{ steps.sha.outputs.sha }}
+      - id: decide
+        run: |
+          MANUAL="${{ github.event_name == 'workflow_dispatch' }}"
+          FORCE="${{ inputs.force }}"
+          HIT="${{ steps.cache.outputs.cache-hit }}"
+          if [ "$MANUAL" = "true" ] && [ "$FORCE" = "true" ]; then
+            echo "Manual run with force=true. Deploying."
+            echo "should_deploy=true" >> $GITHUB_OUTPUT
+          elif [ "$MANUAL" = "true" ]; then
+            echo "Manual run (force unset). Deploying."
+            echo "should_deploy=true" >> $GITHUB_OUTPUT
+          elif [ "$HIT" = "true" ]; then
+            echo "Scheduled run: SHA ${{ steps.sha.outputs.short_sha }} already deployed. Skipping."
+            echo "::notice::Main site at 3D main @${{ steps.sha.outputs.short_sha }} already deployed; no new work."
+            echo "should_deploy=false" >> $GITHUB_OUTPUT
+          else
+            echo "Scheduled run: new commits since last deploy (${{ steps.sha.outputs.short_sha }}). Deploying."
+            echo "should_deploy=true" >> $GITHUB_OUTPUT
+          fi
   deploy:
+    needs: check
+    if: ${{ needs.check.outputs.should_deploy == 'true' }}
     runs-on: ubuntu-latest
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -16,3 +71,14 @@ jobs:
           cd site-main/dist
           npx --yes wrangler@3 pages project list | grep -q frantz-vardman-site || npx --yes wrangler@3 pages project create frantz-vardman-site --production-branch main
           npx --yes wrangler@3 pages deploy . --project-name frantz-vardman-site --branch main --commit-dirty=true
+      - name: Mark this SHA as deployed (so the next scheduled check skips it)
+        if: success()
+        run: |
+          mkdir -p .deployed-marker
+          echo "${{ needs.check.outputs.sha }}" > .deployed-marker/sha
+          echo "deployed ${{ needs.check.outputs.short_sha }} at $(date -u +%FT%TZ)" > .deployed-marker/when
+      - uses: actions/cache/save@v4
+        if: success()
+        with:
+          path: .deployed-marker
+          key: main-site-deployed-3d-${{ needs.check.outputs.sha }}
