@@ -6,13 +6,64 @@ on:
         description: "Also rebuild and test every source-code package"
         type: boolean
         default: false
+      force:
+        description: "Deploy even if 3D main hasn't changed since last deploy"
+        type: boolean
+        default: false
+  schedule:
+    # Every 15 min, poll 3D main. If it has new commits since the last successful deploy, run the pipeline; otherwise exit in seconds.
+    # Public repo = free Actions minutes, so the polling itself is free.
+    - cron: '*/15 * * * *'
 # Built here, in the public download repo, because GitHub Actions is free for public repositories.
 # The code is checked out from the private repo with BUILD_TOKEN; only the finished app is published.
 permissions:
   contents: read
 jobs:
+  check:
+    # Decides whether the shop actually needs to be rebuilt this run. Compares 3D main's current SHA against the SHA
+    # cached from the last successful deploy (kept in GitHub Actions cache, keyed by the SHA itself). Hit = already
+    # deployed = skip. Miss = new commits = run. Manual workflow_dispatch with force=true always runs.
+    runs-on: ubuntu-latest
+    outputs:
+      should_deploy: ${{ steps.decide.outputs.should_deploy }}
+      sha: ${{ steps.sha.outputs.sha }}
+      short_sha: ${{ steps.sha.outputs.short_sha }}
+    steps:
+      - id: sha
+        env:
+          GH_TOKEN: ${{ secrets.BUILD_TOKEN }}
+        run: |
+          SHA=$(gh api repos/frantzvardman26-max/3D/commits/main --jq .sha)
+          echo "sha=$SHA" >> $GITHUB_OUTPUT
+          echo "short_sha=${SHA:0:7}" >> $GITHUB_OUTPUT
+          echo "3D main HEAD: $SHA"
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: .deployed-marker
+          key: deployed-3d-${{ steps.sha.outputs.sha }}
+      - id: decide
+        run: |
+          MANUAL="${{ github.event_name == 'workflow_dispatch' }}"
+          FORCE="${{ inputs.force }}"
+          HIT="${{ steps.cache.outputs.cache-hit }}"
+          if [ "$MANUAL" = "true" ] && [ "$FORCE" = "true" ]; then
+            echo "Manual run with force=true. Deploying."
+            echo "should_deploy=true" >> $GITHUB_OUTPUT
+          elif [ "$MANUAL" = "true" ]; then
+            echo "Manual run (force unset). Deploying."
+            echo "should_deploy=true" >> $GITHUB_OUTPUT
+          elif [ "$HIT" = "true" ]; then
+            echo "Scheduled run: SHA ${{ steps.sha.outputs.short_sha }} already deployed. Skipping."
+            echo "::notice::3D main @${{ steps.sha.outputs.short_sha }} already deployed; no new work."
+            echo "should_deploy=false" >> $GITHUB_OUTPUT
+          else
+            echo "Scheduled run: new commits since last deploy (${{ steps.sha.outputs.short_sha }}). Deploying."
+            echo "should_deploy=true" >> $GITHUB_OUTPUT
+          fi
   templates:
-    if: ${{ inputs.packages }}
+    needs: check
+    if: ${{ needs.check.outputs.should_deploy == 'true' && inputs.packages }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -37,8 +88,8 @@ jobs:
           ./gradlew :app:assembleDebug --no-daemon
           ls -la app/build/outputs/apk/debug/
   deploy:
-    needs: templates
-    if: ${{ !cancelled() && needs.templates.result != 'failure' }}
+    needs: [check, templates]
+    if: ${{ needs.check.outputs.should_deploy == 'true' && !cancelled() && needs.templates.result != 'failure' }}
     runs-on: ubuntu-latest
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -88,3 +139,14 @@ jobs:
               print("IndexNow:", r.status, len(urls), "pages")
           except Exception as e: print("IndexNow not accepted (fine, retried next deploy):", e)
           PY
+      - name: Mark this SHA as deployed (so the next scheduled check skips it)
+        if: success()
+        run: |
+          mkdir -p .deployed-marker
+          echo "${{ needs.check.outputs.sha }}" > .deployed-marker/sha
+          echo "deployed ${{ needs.check.outputs.short_sha }} at $(date -u +%FT%TZ)" > .deployed-marker/when
+      - uses: actions/cache/save@v4
+        if: success()
+        with:
+          path: .deployed-marker
+          key: deployed-3d-${{ needs.check.outputs.sha }}
