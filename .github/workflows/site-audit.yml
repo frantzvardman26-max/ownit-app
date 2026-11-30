@@ -6,6 +6,7 @@ on:
     inputs:
       site: {description: 'Site root', default: 'https://shop.frantzmichaelsthilairevardman.com', required: true}
       limit: {description: 'Max pages', default: '400', required: true}
+      always: {description: 'Paths to screenshot even when fine (space-separated)', default: '/ /shop/ /p/executor /games/ /games/vdc/ /portfolio', required: false}
 permissions: {contents: read}
 jobs:
   audit:
@@ -14,6 +15,7 @@ jobs:
     env:
       SITE: ${{ inputs.site }}
       LIMIT: ${{ inputs.limit }}
+      ALWAYS: ${{ inputs.always }}
     steps:
       - run: |
           echo "$SITE" | grep -Eq '^https://[a-z0-9.-]+$' && echo "$LIMIT" | grep -Eq '^[0-9]{1,4}$' || { echo "::error::bad input"; exit 1; }
@@ -32,7 +34,7 @@ jobs:
               const wide=[...document.querySelectorAll('body *')].filter(e=>{const r=e.getBoundingClientRect();return r.right>window.innerWidth+2&&r.width>0&&getComputedStyle(e).position!=='fixed'}).slice(0,3).map(e=>e.tagName.toLowerCase()+(e.className&&typeof e.className==='string'?'.'+e.className.split(' ')[0]:''));
               const bf=getComputedStyle(document.body).fontFamily;return{sw,sheets,css,wide,bf:bf.slice(0,40)};}).catch(()=>({sw:0,sheets:0,css:0,wide:[],bf:''}));
             const prob=[];if(st>=400||st===0)prob.push('HTTP '+st);if(bad.length)prob.push(bad.length+' missing files');if(errs.length)prob.push(errs.length+' errors');if(m.sw>392)prob.push('too wide '+m.sw+'px');if(m.css===0)prob.push('no styles');
-            if(prob.length){n++;await p.screenshot({path:'../shots/'+String(n).padStart(3,'0')+'_'+u.replace(site,'').replace(/[^a-z0-9]+/gi,'_').slice(0,60)+'.jpg',quality:70}).catch(()=>{});}
+            const keep=(process.env.ALWAYS||'').split(/\s+/).filter(Boolean).includes(u.replace(site,'')||'/');if(prob.length||keep){n++;await p.screenshot({path:'../shots/'+String(n).padStart(3,'0')+'_'+u.replace(site,'').replace(/[^a-z0-9]+/gi,'_').slice(0,60)+'.jpg',quality:70}).catch(()=>{});}
             rows.push({u:u.replace(site,'')||'/',st,prob,bad:bad.slice(0,5),errs:errs.slice(0,3),wide:m.wide});await p.close();}
           await b.close();fs.writeFileSync('../report.json',JSON.stringify(rows,null,1));
           const p=rows.filter(r=>r.prob.length);console.log('PAGES',rows.length,'PROBLEMS',p.length);
