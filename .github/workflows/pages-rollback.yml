@@ -1,0 +1,30 @@
+name: Roll a Pages project back to an earlier deploy
+# Puts a known-good deployment back live (Cloudflare's rollback). Use when the live site lost something (e.g. its server code).
+on:
+  workflow_dispatch:
+    inputs:
+      project: {description: 'Pages project, e.g. frantz-vardman-shop', required: true}
+      deployment: {description: 'Deployment id or its short hash (e.g. 2bc4dedd)', required: true}
+permissions: {contents: read}
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    env:
+      T: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      A: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      P: ${{ inputs.project }}
+      D: ${{ inputs.deployment }}
+    steps:
+      - run: |
+          set -euo pipefail
+          echo "$P" | grep -Eq '^[a-z0-9-]+$' && echo "$D" | grep -Eq '^[a-f0-9-]{8,36}$' || { echo "::error::bad input"; exit 1; }
+          api() { curl -sS -H "Authorization: Bearer $T" -H "Content-Type: application/json" "$@"; }
+          B="https://api.cloudflare.com/client/v4/accounts/$A/pages/projects/$P"
+          echo "live before: $(api "$B" | jq -r '.result.canonical_deployment | "\(.id) \(.created_on)"')"
+          ID=$(api "$B/deployments?per_page=25" | jq -r --arg d "$D" '.result[] | select(.id | startswith($d)) | .id' | head -1)
+          [ -n "$ID" ] || { echo "::error::deployment $D not found in the last 25"; exit 1; }
+          api "$B/deployments?per_page=8" | jq -r '.result[] | "\(.id[0:8]) \(.created_on) \(.environment) \(.deployment_trigger.metadata.commit_message // "" | .[0:60])"'
+          R=$(api -X POST "$B/deployments/$ID/rollback"); echo "rollback: $(echo "$R" | jq -c '{success, errors}')"
+          [ "$(echo "$R" | jq -r .success)" = true ] || exit 1
+          sleep 20; echo "live after: $(api "$B" | jq -r '.result.canonical_deployment.id')"
+          echo "check /api/me (401 = server code running): $(curl -s -o /dev/null -w '%{http_code}' https://shop.frantzmichaelsthilairevardman.com/api/me)"
