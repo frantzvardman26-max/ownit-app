@@ -1,0 +1,14 @@
+name: Page dump (print a public page's HTML into the log)
+on:
+  workflow_dispatch:
+    inputs:
+      url: {description: 'Public https URL', required: true}
+permissions: {contents: read}
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    env: {U: "${{ inputs.url }}"}
+    steps:
+      - run: |
+          echo "$U" | grep -Eq '^https://[a-z0-9.-]+\.frantzmichaelsthilairevardman\.com/[A-Za-z0-9/_.?=&-]*$' || { echo "::error::only the shop's own pages"; exit 1; }
+          curl -sL "$U" -o p.html; echo "BYTES $(wc -c < p.html)"; echo "=====BEGIN"; base64 -w0 p.html; echo; echo "=====END"
