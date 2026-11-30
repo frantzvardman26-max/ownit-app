@@ -1,0 +1,28 @@
+name: Pages auto-deploy switch (Cloudflare Git builds on/off)
+# Cloudflare's own Git build publishes the shop WITHOUT its server code (functions/), which takes the API down.
+# This turns Cloudflare's automatic production deploys off (or back on). Deploys then go through shop-verify only.
+on:
+  workflow_dispatch:
+    inputs:
+      project: {description: 'Pages project', default: frantz-vardman-shop, required: true}
+      production: {description: 'Cloudflare Git production deploys: off or on', default: 'off', required: true}
+permissions: {contents: read}
+jobs:
+  set:
+    runs-on: ubuntu-latest
+    env:
+      T: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      A: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      P: ${{ inputs.project }}
+      M: ${{ inputs.production }}
+    steps:
+      - run: |
+          set -euo pipefail
+          echo "$P" | grep -Eq '^[a-z0-9-]+$' && echo "$M" | grep -Eq '^(on|off)$' || { echo "::error::bad input"; exit 1; }
+          V=false; [ "$M" = on ] && V=true
+          api() { curl -sS -H "Authorization: Bearer $T" -H "Content-Type: application/json" "$@"; }
+          B="https://api.cloudflare.com/client/v4/accounts/$A/pages/projects/$P"
+          echo "before: $(api "$B" | jq -c '.result.source // "no git source"')"
+          R=$(api -X PATCH "$B" -d "{\"source\":{\"config\":{\"production_deployments_enabled\":$V,\"preview_deployment_setting\":\"none\"}}}")
+          echo "patch: $(echo "$R" | jq -c '{success, errors}')"; [ "$(echo "$R" | jq -r .success)" = true ] || exit 1
+          echo "after: $(api "$B" | jq -c '.result.source.config | {production_deployments_enabled, preview_deployment_setting, production_branch}')"
