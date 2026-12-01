@@ -188,7 +188,12 @@ jobs:
           keydname: CN=Frantz Vardman Apps, O=Frantz Vardman Shop
           EOF
           chmod 600 config.yml
-          fdroid update --create-metadata
+          # --rename-apks (Dec 1 2026): F-Droid moves each APK to <packageName>_<versionCode>.apk inside repo/
+          # and uses that name in the catalog. Versioned filenames mean R2 at fv-app-vault/repo/<name>.apk is
+          # content-addressed by version: a new build publishes a NEW blob at a new path instead of overwriting
+          # the previous one. An on-device catalog from an earlier run still resolves to its own matching blob,
+          # and the fingerprint-mismatch race is gone.
+          fdroid update --create-metadata --rename-apks
           ls repo | head -30
           FP=$(keytool -list -v -keystore keystore.p12 -storepass:env PW -alias fdroid-repo | grep 'SHA256:' | head -1 | sed 's/.*SHA256: //; s/://g')
           echo "FINGERPRINT=$FP" >> $GITHUB_ENV
@@ -203,7 +208,7 @@ jobs:
             sed -e 's#/fdroid/repo$#/fdroid/freelane/repo#' -e 's#^repo_name: .*#repo_name: Free Lane#' \
                 -e 's#^repo_description: .*#repo_description: Free Lane, the free app store by Frantz Vardman. Sign in inside Free Lane to get every app.#' config.yml > ../fl/config.yml
             chmod 600 ../fl/config.yml
-            ( cd ../fl && fdroid update --create-metadata && rm -f keystore.p12 config.yml && ls repo )
+            ( cd ../fl && fdroid update --create-metadata --rename-apks && rm -f keystore.p12 config.yml && ls repo )
           else echo "::warning::No Free Lane APK for the Free Lane library"; fi
           rm -f keystore.p12 config.yml
       - name: Extras for Free Lane (apps the library can't hold)
