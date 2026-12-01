@@ -2,7 +2,8 @@ name: Build Vindie Dungeon Crawler
 on:
   workflow_dispatch:
 # Built here because GitHub Actions is free for public repositories. The code comes from the private repo.
-# Not published anywhere public: the finished app goes only to the private app vault (owner download, not in beta yet).
+# Built here, in the public download repo, because GitHub Actions is free for public repositories.
+# The code is checked out from the private repo with BUILD_TOKEN; only the finished app is published to Free Lane.
 permissions:
   contents: read
 jobs:
