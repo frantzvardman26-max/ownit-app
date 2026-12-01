@@ -45,11 +45,11 @@ jobs:
           check safetospend android/safetospend $SHARED
           check leadhunter android/leadhunter $SHARED
           check safepocket android/safepocket $SHARED
-          check crownrush android/crownrush $SHARED shop/site/play shop/site/music/mythics.js shop/site/music/cloud.js
-          check cave android/cave $SHARED shop/site/cave shop/site/music/mythics.js shop/site/music/cloud.js
-          check giants android/giants $SHARED shop/site/giants shop/site/music/mythics.js shop/site/music/cloud.js
-          check monkey android/monkey $SHARED shop/site/monkey shop/site/music/mythics.js shop/site/music/cloud.js
-          check vdc android/vdc $SHARED shop/site/vdc shop/site/music/mythics.js shop/site/music/cloud.js
+          check crownrush android/crownrush $SHARED shop/site/play shop/site/music/mythics.js shop/site/music/cloud.js shop/site/music/menufx.js
+          check cave android/cave $SHARED shop/site/cave shop/site/music/mythics.js shop/site/music/cloud.js shop/site/music/menufx.js
+          check giants android/giants $SHARED shop/site/giants shop/site/music/mythics.js shop/site/music/cloud.js shop/site/music/menufx.js
+          check monkey android/monkey $SHARED shop/site/monkey shop/site/music/mythics.js shop/site/music/cloud.js shop/site/music/menufx.js
+          check vdc android/vdc $SHARED shop/site/vdc shop/site/music/mythics.js shop/site/music/cloud.js shop/site/music/menufx.js
           check purebeats android/purebeats $SHARED
           check signalfire android/signalfire $SHARED
           check clearcheck android/clearcheck $SHARED
