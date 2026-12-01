@@ -25,6 +25,29 @@ jobs:
         with:
           repository: frantzvardman26-max/3D   # the private code; this public repo only runs the build (free minutes)
           token: ${{ secrets.BUILD_TOKEN }}
+      - name: Wait for any in-flight game or app builds (narrows the R2-vs-catalog race)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Why (Dec 1 2026): when several game builds complete within a minute of each other, each one
+          # triggers fdroid-repo. The concurrency guard keeps one instance running at a time, but a second
+          # run queued right after the first still picks up a MOVING target — the R2 vault at
+          # fv-app-vault/build/*.apk gets overwritten by the next game as it finishes. Any catalog built
+          # mid-cascade references APKs that the next cascade step has already replaced, and Free Lane sees
+          # a SHA-256 mismatch at download time ("didn't match the store's fingerprint").
+          # Fix: before we do any work, wait for every watched build workflow to finish. The run that
+          # actually publishes is the last one standing, so its catalog and its R2 uploads are a matched set.
+          # Up to 15 min total. If a build is genuinely stuck, we proceed anyway so the catalog isn't blocked
+          # forever (a later build completion will trigger another fdroid-repo that catches up).
+          WATCH="Build Own It|Build Safe to Spend|Build Lead Hunter|Build Safe Pocket|Build Bombs & Bullion|Build Pure Beats|Build Signal Fire|Build Clear Check|Build Rex Voice|Build Free Lane|Build Bayou Burger|Build Cave Hunt|Build Giants & Guns|Build Monkey Money|Build J & F Studios|Build Vindie Dungeon Crawler|Build Lovly|Build Reclaim"
+          for i in $(seq 1 30); do
+            # One listing of in-flight runs, then grep each watched workflow name.
+            IN_FLIGHT=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?status=in_progress&per_page=100" --jq '[.workflow_runs[].name] | .[]' 2>/dev/null || echo "")
+            BUSY=$(printf '%s\n' "$IN_FLIGHT" | grep -E "^($WATCH)$" | sort -u | tr '\n' ',' | sed 's/,$//')
+            if [ -z "$BUSY" ]; then echo "no watched builds in flight — proceeding"; break; fi
+            echo "waiting for: $BUSY (attempt $i/30)"
+            sleep 30
+          done
       - name: Install F-Droid tools
         run: |
           sudo apt-get update -qq
