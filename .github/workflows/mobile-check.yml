@@ -1,0 +1,45 @@
+name: Mobile check (key pages at 390px, strict)
+# Real phone-size browser: page width, layout jump after load (CLS), scrambled headings, $ amounts in text,
+# floating overlays, missing files. Prints small screenshots into the log (base64) so they can be read back.
+on:
+  workflow_dispatch:
+    inputs:
+      paths: {description: 'Paths', default: '/ /shop/ /support/ /p/b-rep /p/executor /games/ /forum/ /about /news/ /apps', required: true}
+permissions: {contents: read}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env: {PATHS: "${{ inputs.paths }}"}
+    steps:
+      - run: |
+          echo "$PATHS" | grep -Eq '^[A-Za-z0-9/ _.-]+$' || { echo "::error::bad input"; exit 1; }
+          mkdir w && cd w && npm init -y >/dev/null && npm i --silent playwright@1.49.1 >/dev/null && npx playwright install --with-deps chromium >/dev/null
+          cat > c.js <<'JS'
+          const {chromium}=require('playwright');const S='https://shop.frantzmichaelsthilairevardman.com';
+          (async()=>{const b=await chromium.launch();
+          for(const path of process.env.PATHS.split(/\s+/).filter(Boolean)){
+            const ctx=await b.newContext({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,userAgent:'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36'});
+            const p=await ctx.newPage();const bad=[],errs=[];
+            p.on('response',r=>{const t=r.request().resourceType();if(r.status()>=400&&['stylesheet','script','image','font','document'].includes(t))bad.push(r.status()+' '+r.url().replace(S,''));});
+            p.on('pageerror',e=>errs.push(e.message.slice(0,100)));
+            await p.addInitScript(()=>{window.__cls=0;new PerformanceObserver(l=>{for(const e of l.getEntries())if(!e.hadRecentInput)window.__cls+=e.value}).observe({type:'layout-shift',buffered:true});});
+            let st=0;try{const r=await p.goto(S+path,{waitUntil:'load',timeout:45000});st=r?r.status():0;}catch(e){errs.push('load '+e.message.slice(0,60));}
+            const early=await p.screenshot({type:'jpeg',quality:40}).catch(()=>null);
+            await p.waitForTimeout(3500);
+            const m=await p.evaluate(()=>{const vw=innerWidth;const sw=document.documentElement.scrollWidth;
+              const heads=[...document.querySelectorAll('h1,h2,h3')].map(h=>h.innerText.trim()).filter(Boolean);
+              const scr=heads.filter(t=>/[\\\/<>{}\[\]|^#!_+]{2,}/.test(t)).slice(0,3);
+              const txt=document.body.innerText;const money=(txt.match(/\$\s?\d[\d,.]*/g)||[]).slice(0,5);
+              const wide=[...document.querySelectorAll('body *')].filter(e=>{const r=e.getBoundingClientRect();const cs=getComputedStyle(e);return r.width>0&&r.right>vw+2&&cs.position!=='fixed'&&cs.visibility!=='hidden'}).slice(0,4).map(e=>e.tagName.toLowerCase()+(typeof e.className==='string'&&e.className?'.'+e.className.trim().split(/\s+/)[0]:'')+'('+Math.round(e.getBoundingClientRect().right)+')');
+              const fixed=[...document.querySelectorAll('body *')].filter(e=>{const cs=getComputedStyle(e);const r=e.getBoundingClientRect();return (cs.position==='fixed'||cs.position==='sticky')&&r.width*r.height>8000&&cs.display!=='none'&&cs.visibility!=='hidden'&&r.bottom>0&&r.top<innerHeight}).map(e=>e.tagName.toLowerCase()+(typeof e.className==='string'&&e.className?'.'+e.className.trim().split(/\s+/)[0]:'')+(e.id?'#'+e.id:'')+' '+Math.round(e.getBoundingClientRect().width)+'x'+Math.round(e.getBoundingClientRect().height));
+              const tiny=[...document.querySelectorAll('a,button,input,select,textarea')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&r.height<32&&getComputedStyle(e).display!=='inline'}).length;
+              return{vw,sw,cls:+window.__cls.toFixed(3),scr,money,wide,fixed,tiny,h1:heads[0]||''};});
+            const late=await p.screenshot({type:'jpeg',quality:40}).catch(()=>null);
+            const prob=[];if(st>=400||!st)prob.push('HTTP '+st);if(m.sw>m.vw+1)prob.push('TOO WIDE '+m.sw);if(m.cls>0.1)prob.push('LAYOUT JUMP cls='+m.cls);if(m.scr.length)prob.push('SCRAMBLED '+JSON.stringify(m.scr));if(m.money.length)prob.push('PRICES '+m.money.join(' '));if(bad.length)prob.push('MISSING '+bad.slice(0,4).join(' ; '));if(errs.length)prob.push('ERRORS '+errs.slice(0,2).join(' ; '));
+            console.log('RESULT',path,'|',prob.length?prob.join(' | '):'OK','| h1:',m.h1.slice(0,50),'| cls',m.cls,'| sw',m.sw,'| overlays',m.fixed.join(', ')||'none','| wide',m.wide.join(' ')||'none','| small taps',m.tiny);
+            for(const [k,img] of [['early',early],['late',late]])if(img)console.log('SHOT',path,k,img.toString('base64'));
+            await ctx.close();}
+          await b.close();})();
+          JS
+          node c.js
