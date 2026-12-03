@@ -1,0 +1,17 @@
+name: API probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe shop API (no secrets, read-only checks)
+        run: |
+          S=https://shop.frantzmichaelsthilairevardman.com
+          p() { echo "== $1 $2"; curl -s -o /tmp/b -w "HTTP %{http_code} %{content_type} %{time_total}s\n" -X "$1" -H 'Content-Type: application/json' ${3:+--data "$3"} "$S$2"; head -c 300 /tmp/b; echo; }
+          p GET /api/me
+          p POST /api/account '{"action":"code","email":"x"}'
+          p POST /api/app-auth '{"action":"ping"}'
+          p GET /api/owner-apps
