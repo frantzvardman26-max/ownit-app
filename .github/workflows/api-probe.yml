@@ -15,3 +15,11 @@ jobs:
           p POST /api/account '{"action":"code","email":"x"}'
           p POST /api/app-auth '{"action":"ping"}'
           p GET /api/owner-apps
+      - name: List recent shop deployments
+        env:
+          T: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          A: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          B="https://api.cloudflare.com/client/v4/accounts/$A/pages/projects/frantz-vardman-shop"
+          curl -sS -H "Authorization: Bearer $T" "$B" | jq -r '"live: \(.result.canonical_deployment.id[0:8]) \(.result.canonical_deployment.created_on) | prod_auto=\(.result.source.config.production_deployments_enabled)"'
+          curl -sS -H "Authorization: Bearer $T" "$B/deployments?per_page=10" | jq -r '.result[] | "\(.id[0:8]) \(.created_on) \(.environment) fn=\(.uses_functions // "?") trig=\(.deployment_trigger.type) \(.deployment_trigger.metadata.commit_hash // "" | .[0:7]) \(.deployment_trigger.metadata.commit_message // "" | .[0:50])"'
