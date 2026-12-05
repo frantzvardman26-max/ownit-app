@@ -1,0 +1,35 @@
+[
+ {
+  "packageName": "com.ownit.app",
+  "name": "Own It",
+  "summary": "Music contracts, royalties and business tools for artists",
+  "authorName": "Frantz Vardman",
+  "apk": "https://shop.frantzmichaelsthilairevardman.com/r/OwnIt.apk",
+  "sha256": "339aab286db2e23a3a35e6b58f96cacef5bc7f8e12b8ad888ecc2fddbcc8ddf7",
+  "size": 24093066,
+  "versionCode": 238,
+  "versionName": "2.138",
+  "minSdkVersion": 26,
+  "icon": "https://shop.frantzmichaelsthilairevardman.com/img/app/ownit.png",
+  "screenshots": []
+ },
+ {
+  "packageName": "com.frantzvardman.rexvoice",
+  "name": "Rex Voice",
+  "summary": "Clone your voice on your phone, with consent",
+  "authorName": "Frantz Vardman",
+  "apk": "https://shop.frantzmichaelsthilairevardman.com/r/RexVoice.apk",
+  "sha256": "22b3a7801964464dbd22d713c0a80d1db79e76d896b684f94ecd930082539b11",
+  "size": 231787269,
+  "versionCode": 236,
+  "versionName": "1.136",
+  "minSdkVersion": 26,
+  "icon": "https://shop.frantzmichaelsthilairevardman.com/img/app/rexvoice.png",
+  "screenshots": [
+   "https://shop.frantzmichaelsthilairevardman.com/img/app/shots/rexvoice-1.webp",
+   "https://shop.frantzmichaelsthilairevardman.com/img/app/shots/rexvoice-2.webp",
+   "https://shop.frantzmichaelsthilairevardman.com/img/app/shots/rexvoice-3.webp",
+   "https://shop.frantzmichaelsthilairevardman.com/img/app/shots/rexvoice-4.webp"
+  ]
+ }
+]
