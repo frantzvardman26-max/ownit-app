@@ -1,12 +1,12 @@
-# Pure Beats: Privacy Policy
+# Vindie Beat Maker: Privacy Policy
 
 *Last updated: November 14, 2026*
 
-Pure Beats is a free beat maker made by Frantz Vardman.
+Vindie Beat Maker is a free beat maker made by Frantz Vardman.
 
 ## What the app stores
 - The beat you're working on and its stems, in the app's temporary storage.
-- Beats you choose to save go to your phone's **Music/Pure Beats** folder, where you control them.
+- Beats you choose to save go to your phone's **Music/Vindie Beat Maker** folder, where you control them.
 - The producer name you type for certificates.
 
 ## What the app does NOT do
@@ -15,13 +15,13 @@ Pure Beats is a free beat maker made by Frantz Vardman.
 - It does not record from your microphone.
 
 ## Your beats
-Beats you make are yours. Pure Beats claims no rights in them.
+Beats you make are yours. Vindie Beat Maker claims no rights in them.
 
 ## Deleting your data
-Uninstall the app to remove its temporary files. Saved beats stay in Music/Pure Beats until you delete them.
+Uninstall the app to remove its temporary files. Saved beats stay in Music/Vindie Beat Maker until you delete them.
 
 ## Children
-Pure Beats collects no personal information from anyone, including children.
+Vindie Beat Maker collects no personal information from anyone, including children.
 
 ## Contact
 Questions: frantzvardman@mail2one.com
