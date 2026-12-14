@@ -58,21 +58,29 @@ jobs:
           module: lilypad
           artifacts-dir: .
           artifacts-glob: "*.apk *.aab"
-      # Owner-only distribution: no public release, no F-Droid entry.
-      - name: Upload APK as a workflow artifact (owner-only)
+      # Policy (Dec 14, 2026): Lily Pad is a public download in Free Lane with
+      # no gate. Lead Hunter is also public but refuses its main UI without a
+      # license key.
+      - name: Upload APK as a workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: LilyPad.apk
           path: LilyPad.apk
           retention-days: 90
-      - name: Keep the private R2 copy + reap any stray public releases
+      - name: Publish to the F-Droid library + the private R2 app vault
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           GH_TOKEN: ${{ secrets.BUILD_TOKEN }}
         run: |
-          if [ -z "$GH_TOKEN" ]; then echo "No token; skipping R2 + cleanup."; exit 0; fi
-          REPO=frantzvardman26-max/lilypad-app
+          if [ -z "$GH_TOKEN" ]; then echo "No token; skipping publish."; exit 0; fi
+          REPO=frantzvardman26-max/ownit-app
+          gh release delete lilypad -R "$REPO" -y --cleanup-tag 2>/dev/null || true
+          gh release create lilypad \
+            -R "$REPO" \
+            --title "Lily Pad" \
+            --notes "The Lily Pad companion app — see the offerings, book a call, open Lead Hunter if installed." \
+            LilyPad.apk || echo "::warning::Could not create the public release"
           for f in LilyPad.apk $(ls *-GooglePlay.aab 2>/dev/null); do
             [ -f "$f" ] && npx --yes wrangler@4 r2 object put "fv-app-vault/build/$(basename "$f")" --file "$f" --remote >/dev/null 2>&1 \
               && echo "Saved to the private app vault: $(basename "$f")" \
@@ -84,8 +92,8 @@ jobs:
           [ -f android/SBOM-lilypad.txt ] && npx --yes wrangler@4 r2 object put "fv-app-vault/build/SBOM-lilypad.txt" --file android/SBOM-lilypad.txt --remote >/dev/null 2>&1 \
             && echo "Saved SBOM-lilypad.txt" \
             || echo "::warning::Could not save SBOM-lilypad.txt"
-          # Reap stray public releases on the paired download repo if one exists.
-          if gh repo view "$REPO" >/dev/null 2>&1; then
-            gh release list -R "$REPO" --limit 50 --json tagName -q '.[].tagName' \
-              | xargs -r -n1 gh release delete -y --cleanup-tag -R "$REPO" || true
-          fi
+      - name: Refresh the F-Droid library so phones see this update
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run fdroid-repo.yml -R "$GITHUB_REPOSITORY" || echo "::warning::Couldn't start the F-Droid refresh"
