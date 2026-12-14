@@ -83,8 +83,12 @@ jobs:
           # a license key tied to the email on their Stripe invoice; no key
           # and the main UI stays locked. Lily Pad companion app is public
           # with no gate.
-          get LeadHunter.apk https://github.com/frantzvardman26-max/ownit-app/releases/download/leadhunter/LeadHunter.apk
-          get LilyPad.apk https://github.com/frantzvardman26-max/ownit-app/releases/download/lilypad/LilyPad.apk
+          # Free-Lane-only distribution for these two: no public GitHub release
+          # fallback. The R2 vault is the primary source and vget() pulls it
+          # directly; the fallback URL below points at /missing/ so a naive
+          # guesser gets nothing.
+          get LeadHunter.apk https://shop.frantzmichaelsthilairevardman.com/missing/LeadHunter.apk
+          get LilyPad.apk https://shop.frantzmichaelsthilairevardman.com/missing/LilyPad.apk
           get SafePocket.apk https://github.com/frantzvardman26-max/ownit-app/releases/download/safepocket/SafePocket.apk
           get BombsAndBullion.apk https://github.com/frantzvardman26-max/ownit-app/releases/download/crownrush/CrownRush.apk
           get PureBeats.apk https://github.com/frantzvardman26-max/ownit-app/releases/download/purebeats/PureBeats.apk

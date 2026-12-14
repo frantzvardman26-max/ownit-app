@@ -67,7 +67,7 @@ jobs:
           name: LilyPad.apk
           path: LilyPad.apk
           retention-days: 90
-      - name: Publish to the F-Droid library + the private R2 app vault
+      - name: Publish to the private R2 app vault (Free Lane reads from here)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -75,12 +75,9 @@ jobs:
         run: |
           if [ -z "$GH_TOKEN" ]; then echo "No token; skipping publish."; exit 0; fi
           REPO=frantzvardman26-max/ownit-app
+          # Free Lane is the only download channel. Remove any existing public
+          # GitHub release so nobody can grab the APK by guessing the URL.
           gh release delete lilypad -R "$REPO" -y --cleanup-tag 2>/dev/null || true
-          gh release create lilypad \
-            -R "$REPO" \
-            --title "Lily Pad" \
-            --notes "The Lily Pad companion app — see the offerings, book a call, open Lead Hunter if installed." \
-            LilyPad.apk || echo "::warning::Could not create the public release"
           for f in LilyPad.apk $(ls *-GooglePlay.aab 2>/dev/null); do
             [ -f "$f" ] && npx --yes wrangler@4 r2 object put "fv-app-vault/build/$(basename "$f")" --file "$f" --remote >/dev/null 2>&1 \
               && echo "Saved to the private app vault: $(basename "$f")" \
