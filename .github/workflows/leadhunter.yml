@@ -70,9 +70,22 @@ jobs:
           # Nov 28, 2026 (Frantz): dependency manifest + SHA256SUMS land next to the APK so every download is verifiable and provably ad/tracker-free.
           [ -f SHA256SUMS-leadhunter.txt ] && npx --yes wrangler@4 r2 object put "fv-app-vault/build/SHA256SUMS-leadhunter.txt" --file SHA256SUMS-leadhunter.txt --remote >/dev/null 2>&1 && echo "Saved SHA256SUMS-leadhunter.txt" || echo "::warning::Could not save SHA256SUMS-leadhunter.txt"
           [ -f android/SBOM-leadhunter.txt ] && npx --yes wrangler@4 r2 object put "fv-app-vault/build/SBOM-leadhunter.txt" --file android/SBOM-leadhunter.txt --remote >/dev/null 2>&1 && echo "Saved SBOM-leadhunter.txt" || echo "::warning::Could not save SBOM-leadhunter.txt"
-          # No public copies: remove every release here (the app lives in the private vault).
-          # (Sort by version number: GitHub gives every release here the same date.)
+          # Dec 13, 2026 (Frantz): publish this build as the one current release on $REPO so the F-Droid library's
+          # fetch step (fdroid-repo.yml) can grab LeadHunter.apk at /releases/latest/download/LeadHunter.apk. Without
+          # this, every ownit-app build deletes the public release and the F-Droid library never sees the new APK —
+          # phones stay stuck on whatever version they last got.
+          TAG="v$CODE"
+          if [ -f LeadHunter.apk ]; then
+            ASSETS="LeadHunter.apk"
+            [ -f SHA256SUMS-leadhunter.txt ] && ASSETS="$ASSETS SHA256SUMS-leadhunter.txt"
+            [ -f android/SBOM-leadhunter.txt ] && ASSETS="$ASSETS android/SBOM-leadhunter.txt"
+            gh release create "$TAG" -R "$REPO" --title "Lead Hunter $APP_BUILD_NUMBER" --notes "$NOTES" $ASSETS \
+              && echo "Published release $TAG with LeadHunter.apk to $REPO" \
+              || echo "::warning::Couldn't create release $TAG on $REPO"
+          fi
+          # Trim older releases (keep the one we just made so fdroid-repo can read it).
           gh release list -R "$REPO" --limit 50 --json tagName -q '.[].tagName' | grep -E '^v[0-9]+$' | sort -V -r \
+            | tail -n +2 \
             | xargs -r -n1 gh release delete -y --cleanup-tag -R "$REPO"
       - name: Refresh the F-Droid library so phones see this update
         if: success()
