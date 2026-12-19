@@ -1,13 +1,13 @@
 name: Vault signed documents (signing desk → encrypted vault)
 # When Frantz taps "Finish signing and ship to vault" on the Trust's signing desk, the document is tokenized in the Trust
-# Register and queued; the desk starts this job right away (it also runs every hour so nothing waits). For each queued
+# Register and queued; the desk starts this job right away (it also runs every 10 minutes, so nothing waits long even if the desk can't start it). For each queued
 # signature it saves the signed copy (with the autograph and, for Capital Trust papers, the seal), the autograph image
 # and the full record, encrypted with Frantz's vault key (age, public recipient only), in the PRIVATE repo under
 # vault/signed/, then marks it vaulted on the desk. Nothing readable is logged or kept here.
 on:
   workflow_dispatch:
   schedule:
-    - cron: "23 * * * *"
+    - cron: "*/10 * * * *"   # every 10 minutes; exits in seconds when nothing is waiting
 permissions: {contents: read}
 concurrency: {group: vault-signed, cancel-in-progress: false}
 jobs:
