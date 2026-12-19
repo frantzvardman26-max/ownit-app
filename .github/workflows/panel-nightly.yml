@@ -1,0 +1,39 @@
+name: Nightly control panel check (every button, and the live server)
+# Every night: (1) presses every button in the Master Panel on a test copy of the current code with an empty test
+# database, and (2) checks every API route and Trust page answers on the live site. If either fails, the owner gets one
+# alert in the Master Panel. The check code lives in the private repo.
+on:
+  schedule:
+    - cron: '41 10 * * *'   # 2:41 am Pacific
+  workflow_dispatch:
+permissions: {contents: read}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: frantzvardman26-max/3D
+          token: ${{ secrets.BUILD_TOKEN }}
+          sparse-checkout: |
+            ci/helpers
+            shop/site
+            shop/shop.config.json
+            sites/built/bayou
+      - name: Press every button, and check the live server
+        id: run
+        run: |
+          (cd ci/helpers && npm i --no-save --silent playwright@1.63.0 && npx playwright install --with-deps chromium > /dev/null)
+          ok=1
+          PANEL_SUMMARY=$PWD/summary.txt bash ci/helpers/panelcheck.sh shop/site || ok=0
+          PROBE_SUMMARY=$PWD/probe.txt bash ci/helpers/liveprobe.sh || { ok=0; cat probe.txt >> summary.txt; }
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+      - name: Alert the Master Panel if a button or the server failed
+        if: steps.run.outputs.ok == '0'
+        run: |
+          s=$(head -c 250 summary.txt 2>/dev/null | tr -d "\r\n" | sed "s/'/''/g"); [ -n "$s" ] || s="the check could not run"
+          npx --yes wrangler@3 d1 execute shop-downloads --remote --command "CREATE TABLE IF NOT EXISTS owner_alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, title TEXT, message TEXT, tags TEXT, click TEXT, seen INTEGER DEFAULT 0); INSERT INTO owner_alerts (at, title, message, tags, click) VALUES (strftime('%Y-%m-%dT%H:%M:%fZ','now'), 'Nightly panel check: something failed', '$s', 'warning', 'https://github.com/frantzvardman26-max/ownit-app/actions/workflows/panel-nightly.yml');"
+          exit 1   # also mark the run red
