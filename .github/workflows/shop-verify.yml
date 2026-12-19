@@ -106,7 +106,7 @@ jobs:
           node ci/helpers/gamesmoke.js
           node ci/helpers/screencheck.js   # the opening on 13 screen sizes (phones, tablets, desktop): nothing cut off, stacked or overlapping, or no build
       - name: Install image tools (thumbnails, icons, press kit)
-        run: pip install --quiet pillow pypdf && (fc-list | grep -q DejaVuSerif-Bold || sudo apt-get install -y -qq fonts-dejavu-core) && (which ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg))
+        run: pip install --quiet pillow pypdf openpyxl && (fc-list | grep -q DejaVuSerif-Bold || sudo apt-get install -y -qq fonts-dejavu-core) && (which ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg))
       - name: Build the shop (site + products packed into the download function)
         run: node shop/tools/release_notes.js && python3 shop/tools/build_templates.py && python3 shop/tools/stamp_owner.py shop/site shop/products && python3 shop/tools/build_site.py && python3 shop/tools/no_hire_check.py
       - name: Guard - co-op works end to end (two players on a local copy, before anything goes live)
