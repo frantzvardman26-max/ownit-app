@@ -1,0 +1,66 @@
+name: Vault signed documents (signing desk → encrypted vault)
+# When Frantz taps "Finish signing and ship to vault" on the Trust's signing desk, the document is tokenized in the Trust
+# Register and queued; the desk starts this job right away (it also runs every hour so nothing waits). For each queued
+# signature it saves the signed copy (with the autograph and, for Capital Trust papers, the seal), the autograph image
+# and the full record, encrypted with Frantz's vault key (age, public recipient only), in the PRIVATE repo under
+# vault/signed/, then marks it vaulted on the desk. Nothing readable is logged or kept here.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 * * * *"
+permissions: {contents: read}
+concurrency: {group: vault-signed, cancel-in-progress: false}
+jobs:
+  vault:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      GH_TOKEN: ${{ secrets.BUILD_TOKEN }}
+    steps:
+      - name: Anything waiting for the vault?
+        id: q
+        run: |
+          npx --yes wrangler@4 d1 execute shop-downloads --remote --json --command "SELECT id FROM trust_signatures WHERE vault_status = 'queued' ORDER BY id LIMIT 25" > q.json 2>/dev/null || echo '[{"results":[]}]' > q.json
+          ids=$(python3 -c "import json;print(' '.join(str(r['id']) for r in json.load(open('q.json'))[0].get('results',[])))" 2>/dev/null || true)
+          echo "ids=$ids" >> "$GITHUB_OUTPUT"; echo "queued: ${ids:-none}"
+      - uses: actions/checkout@v5
+        if: steps.q.outputs.ids != ''
+        with:
+          repository: frantzvardman26-max/3D
+          token: ${{ secrets.BUILD_TOKEN }}
+          path: src
+          sparse-checkout: |
+            shop/site/functions/api/trust/_copy.js
+            shop/site/trust/capital/seal.svg
+            vault/recipient.txt
+          sparse-checkout-cone-mode: false
+      - name: Encrypt each signed document into the vault
+        if: steps.q.outputs.ids != ''
+        env: {IDS: "${{ steps.q.outputs.ids }}"}
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq age >/dev/null
+          for id in $IDS; do
+            rm -rf out && mkdir out
+            npx --yes wrangler@4 d1 execute shop-downloads --remote --json --command "SELECT * FROM trust_signatures WHERE id = $id" > row.json 2>/dev/null
+            node --input-type=module -e "
+              import { copyPage } from './src/shop/site/functions/api/trust/_copy.js';
+              import fs from 'fs';
+              const r = JSON.parse(fs.readFileSync('row.json'))[0].results[0];
+              const seal = 'data:image/svg+xml;base64,' + fs.readFileSync('src/shop/site/trust/capital/seal.svg').toString('base64');
+              fs.writeFileSync('out/signed-copy.html', copyPage(r).split('/trust/capital/seal.svg').join(seal));
+              const { signature, ...rec } = r;
+              fs.writeFileSync('out/record.json', JSON.stringify(rec, null, 1));
+              fs.writeFileSync('out/autograph.png', Buffer.from(String(signature).split(',')[1] || '', 'base64'));
+              fs.writeFileSync('name.txt', r.at.slice(0, 10) + '-signed-' + r.id + '-' + r.doc.replace(/[^a-z0-9-]/gi, ''));"
+            N=$(cat name.txt); P="vault/signed/$N.tar.age"
+            tar -czf bundle.tar.gz -C out . && age -R src/vault/recipient.txt -o bundle.tar.age bundle.tar.gz && shred -u bundle.tar.gz row.json && rm -rf out
+            SHA=$(gh api "repos/frantzvardman26-max/3D/contents/$P" -q .sha 2>/dev/null || true)
+            base64 -w0 bundle.tar.age > b64.txt
+            jq -n --arg m "Vault: signed document #$id (encrypted)" --rawfile c b64.txt --arg s "$SHA" '{message:$m, content:$c, committer:{name:"Frantz Vardman", email:"frantzvardman26-max@users.noreply.github.com"}} + (if $s == "" then {} else {sha:$s} end)' > body.json
+            gh api -X PUT "repos/frantzvardman26-max/3D/contents/$P" --input body.json -q .content.path >/dev/null
+            npx --yes wrangler@4 d1 execute shop-downloads --remote --command "UPDATE trust_signatures SET vault_status = 'vaulted', vault_path = '$P', vaulted_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = $id" >/dev/null
+            echo "#$id saved encrypted ($(stat -c %s bundle.tar.age) bytes)"
+            rm -f bundle.tar.age b64.txt body.json name.txt
+          done
