@@ -28,7 +28,9 @@ jobs:
           wet=$(python3 -c "import json,re;print(' '.join(r['serial'] for r in json.load(open('w.json'))[0].get('results',[]) if re.fullmatch(r'W-[0-9]{4,6}', r['serial'])))" 2>/dev/null || true)
           npx --yes wrangler@4 d1 execute shop-downloads --remote --json --command "SELECT id FROM trust_evidence WHERE vault_status = 'queued' ORDER BY id LIMIT 25" > e.json 2>/dev/null || echo '[{"results":[]}]' > e.json
           ev=$(python3 -c "import json;print(' '.join(str(int(r['id'])) for r in json.load(open('e.json'))[0].get('results',[])))" 2>/dev/null || true)
-          echo "ids=$ids" >> "$GITHUB_OUTPUT"; echo "wet=$wet" >> "$GITHUB_OUTPUT"; echo "ev=$ev" >> "$GITHUB_OUTPUT"; echo "any=${ids}${wet}${ev}" >> "$GITHUB_OUTPUT"; echo "queued: ${ids:-none} | wet ink: ${wet:-none} | KYC evidence: ${ev:-none}"
+          npx --yes wrangler@4 d1 execute shop-downloads --remote --json --command "SELECT id FROM trust_nfts WHERE vault_status = 'queued' ORDER BY id LIMIT 25" > n.json 2>/dev/null || echo '[{"results":[]}]' > n.json
+          nft=$(python3 -c "import json;print(' '.join(str(int(r['id'])) for r in json.load(open('n.json'))[0].get('results',[])))" 2>/dev/null || true)
+          echo "ids=$ids" >> "$GITHUB_OUTPUT"; echo "wet=$wet" >> "$GITHUB_OUTPUT"; echo "ev=$ev" >> "$GITHUB_OUTPUT"; echo "nft=$nft" >> "$GITHUB_OUTPUT"; echo "any=${ids}${wet}${ev}${nft}" >> "$GITHUB_OUTPUT"; echo "queued: ${ids:-none} | wet ink: ${wet:-none} | KYC evidence: ${ev:-none} | NFTs: ${nft:-none}"
       - uses: actions/checkout@v5
         if: steps.q.outputs.any != ''
         with:
@@ -131,5 +133,37 @@ jobs:
             gh api -X PUT "repos/frantzvardman26-max/3D/contents/$P" --input body.json -q .content.path >/dev/null
             npx --yes wrangler@4 d1 execute shop-downloads --remote --command "UPDATE trust_evidence SET vault_status = 'vaulted', vault_path = '$P', vaulted_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), photo = NULL WHERE id = $i" >/dev/null
             echo "evidence #$i saved encrypted ($(stat -c %s bundle.tar.age) bytes)"
+            rm -f bundle.tar.age b64.txt body.json name.txt
+          done
+      - name: Encrypt each NFT into the vault
+        # An NFT Frantz made off chain: its picture, metadata.json and record, saved encrypted. The picture stays in the
+        # database too, because it is what he gives the third party that puts it on chain.
+        if: steps.q.outputs.nft != ''
+        env: {NFT: "${{ steps.q.outputs.nft }}"}
+        run: |
+          set -euo pipefail
+          command -v age >/dev/null || sudo apt-get install -y -qq age >/dev/null
+          for i in $NFT; do
+            rm -rf out && mkdir out
+            npx --yes wrangler@4 d1 execute shop-downloads --remote --json --command "SELECT * FROM trust_nfts WHERE id = $i" > row.json 2>/dev/null
+            node --input-type=module -e "
+              import fs from 'fs';
+              const r = JSON.parse(fs.readFileSync('row.json'))[0].results[0];
+              if (!r || !r.image || !r.metadata || r.metadata === '{}') { fs.writeFileSync('name.txt', ''); process.exit(0); }
+              const { image, metadata, ...rec } = r;
+              fs.writeFileSync('out/record.json', JSON.stringify(rec, null, 1));
+              fs.writeFileSync('out/metadata.json', JSON.stringify(JSON.parse(metadata), null, 2));
+              fs.writeFileSync('out/image.jpg', Buffer.from(String(image).split(',')[1] || '', 'base64'));
+              fs.writeFileSync('name.txt', String(r.at).slice(0, 10).replace(/[^0-9-]/g, '') + '-nft-' + r.id);"
+            N=$(cat name.txt); shred -u row.json
+            if [ -z "$N" ]; then echo "NFT $i is not ready yet"; rm -rf out name.txt; continue; fi
+            P="vault/signed/$N.tar.age"
+            tar -czf bundle.tar.gz -C out . && age -R src/vault/recipient.txt -o bundle.tar.age bundle.tar.gz && shred -u bundle.tar.gz && rm -rf out
+            SHA=$(gh api "repos/frantzvardman26-max/3D/contents/$P" -q .sha 2>/dev/null || true)
+            base64 -w0 bundle.tar.age > b64.txt
+            jq -n --arg m "Vault: NFT #$i (encrypted)" --rawfile c b64.txt --arg s "$SHA" '{message:$m, content:$c, committer:{name:"Frantz Vardman", email:"frantzvardman26-max@users.noreply.github.com"}} + (if $s == "" then {} else {sha:$s} end)' > body.json
+            gh api -X PUT "repos/frantzvardman26-max/3D/contents/$P" --input body.json -q .content.path >/dev/null
+            npx --yes wrangler@4 d1 execute shop-downloads --remote --command "UPDATE trust_nfts SET vault_status = 'vaulted', vault_path = '$P', vaulted_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = $i" >/dev/null
+            echo "NFT #$i saved encrypted ($(stat -c %s bundle.tar.age) bytes)"
             rm -f bundle.tar.age b64.txt body.json name.txt
           done
