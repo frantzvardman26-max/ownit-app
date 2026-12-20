@@ -3,7 +3,8 @@ name: Vault signed documents (signing desk → encrypted vault)
 # Register and queued; the desk starts this job right away (it also runs every 10 minutes, so nothing waits long even if the desk can't start it). For each queued
 # signature it saves the signed copy (with the autograph and, for Capital Trust papers, the seal), the autograph image
 # and the full record, encrypted with Frantz's vault key (age, public recipient only), in the PRIVATE repo under
-# vault/signed/, then marks it vaulted on the desk. Nothing readable is logged or kept here.
+# vault/signed/, then marks it vaulted on the desk. Papers signed in real life under the wet-ink seal go the same way
+# (photo + record). Nothing readable is logged or kept here.
 on:
   workflow_dispatch:
   schedule:
@@ -23,9 +24,11 @@ jobs:
         run: |
           npx --yes wrangler@4 d1 execute shop-downloads --remote --json --command "SELECT id FROM trust_signatures WHERE vault_status = 'queued' ORDER BY id LIMIT 25" > q.json 2>/dev/null || echo '[{"results":[]}]' > q.json
           ids=$(python3 -c "import json;print(' '.join(str(r['id']) for r in json.load(open('q.json'))[0].get('results',[])))" 2>/dev/null || true)
-          echo "ids=$ids" >> "$GITHUB_OUTPUT"; echo "queued: ${ids:-none}"
+          npx --yes wrangler@4 d1 execute shop-downloads --remote --json --command "SELECT serial FROM trust_wet WHERE vault_status = 'queued' ORDER BY n LIMIT 25" > w.json 2>/dev/null || echo '[{"results":[]}]' > w.json
+          wet=$(python3 -c "import json,re;print(' '.join(r['serial'] for r in json.load(open('w.json'))[0].get('results',[]) if re.fullmatch(r'W-[0-9]{4,6}', r['serial'])))" 2>/dev/null || true)
+          echo "ids=$ids" >> "$GITHUB_OUTPUT"; echo "wet=$wet" >> "$GITHUB_OUTPUT"; echo "any=${ids}${wet}" >> "$GITHUB_OUTPUT"; echo "queued: ${ids:-none} | wet ink: ${wet:-none}"
       - uses: actions/checkout@v5
-        if: steps.q.outputs.ids != ''
+        if: steps.q.outputs.any != ''
         with:
           repository: frantzvardman26-max/3D
           token: ${{ secrets.BUILD_TOKEN }}
@@ -33,6 +36,7 @@ jobs:
           sparse-checkout: |
             shop/site/functions/api/trust/_copy.js
             shop/site/trust/capital/seal.svg
+            shop/site/trust/seal/fmv-seal.svg
             vault/recipient.txt
           sparse-checkout-cone-mode: false
       - name: Encrypt each signed document into the vault
@@ -49,7 +53,8 @@ jobs:
               import fs from 'fs';
               const r = JSON.parse(fs.readFileSync('row.json'))[0].results[0];
               const seal = 'data:image/svg+xml;base64,' + fs.readFileSync('src/shop/site/trust/capital/seal.svg').toString('base64');
-              fs.writeFileSync('out/signed-copy.html', copyPage(r).split('/trust/capital/seal.svg').join(seal));
+              const mine = 'data:image/svg+xml;base64,' + fs.readFileSync('src/shop/site/trust/seal/fmv-seal.svg').toString('base64');
+              fs.writeFileSync('out/signed-copy.html', copyPage(r).split('/trust/capital/seal.svg').join(seal).split('/trust/seal/fmv-seal.svg').join(mine));
               const { signature, ...rec } = r;
               fs.writeFileSync('out/record.json', JSON.stringify(rec, null, 1));
               fs.writeFileSync('out/autograph.png', Buffer.from(String(signature).split(',')[1] || '', 'base64'));
@@ -62,5 +67,36 @@ jobs:
             gh api -X PUT "repos/frantzvardman26-max/3D/contents/$P" --input body.json -q .content.path >/dev/null
             npx --yes wrangler@4 d1 execute shop-downloads --remote --command "UPDATE trust_signatures SET vault_status = 'vaulted', vault_path = '$P', vaulted_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = $id" >/dev/null
             echo "#$id saved encrypted ($(stat -c %s bundle.tar.age) bytes)"
+            rm -f bundle.tar.age b64.txt body.json name.txt
+          done
+      - name: Encrypt each wet-ink paper's photo into the vault
+        # A paper Frantz signed in real life, under his wet-ink seal: its photo and record are saved encrypted, then the
+        # photo is cleared from the database (only its fingerprint stays there, for the public check at /v).
+        if: steps.q.outputs.wet != ''
+        env: {WET: "${{ steps.q.outputs.wet }}"}
+        run: |
+          set -euo pipefail
+          command -v age >/dev/null || sudo apt-get install -y -qq age >/dev/null
+          for s in $WET; do
+            rm -rf out && mkdir out
+            npx --yes wrangler@4 d1 execute shop-downloads --remote --json --command "SELECT * FROM trust_wet WHERE serial = '$s'" > row.json 2>/dev/null
+            node --input-type=module -e "
+              import fs from 'fs';
+              const r = JSON.parse(fs.readFileSync('row.json'))[0].results[0];
+              if (!r || !r.photo) { fs.writeFileSync('name.txt', ''); process.exit(0); }
+              const { photo, ...rec } = r;
+              fs.writeFileSync('out/record.json', JSON.stringify(rec, null, 1));
+              fs.writeFileSync('out/signed-paper.jpg', Buffer.from(String(photo).split(',')[1] || '', 'base64'));
+              fs.writeFileSync('name.txt', String(r.signed_at || r.reserved_at).slice(0, 10).replace(/[^0-9-]/g, '') + '-wet-' + r.serial);"
+            N=$(cat name.txt); shred -u row.json
+            if [ -z "$N" ]; then echo "$s has no photo waiting"; rm -rf out name.txt; continue; fi
+            P="vault/signed/$N.tar.age"
+            tar -czf bundle.tar.gz -C out . && age -R src/vault/recipient.txt -o bundle.tar.age bundle.tar.gz && shred -u bundle.tar.gz && rm -rf out
+            SHA=$(gh api "repos/frantzvardman26-max/3D/contents/$P" -q .sha 2>/dev/null || true)
+            base64 -w0 bundle.tar.age > b64.txt
+            jq -n --arg m "Vault: wet-ink seal $s (encrypted)" --rawfile c b64.txt --arg s "$SHA" '{message:$m, content:$c, committer:{name:"Frantz Vardman", email:"frantzvardman26-max@users.noreply.github.com"}} + (if $s == "" then {} else {sha:$s} end)' > body.json
+            gh api -X PUT "repos/frantzvardman26-max/3D/contents/$P" --input body.json -q .content.path >/dev/null
+            npx --yes wrangler@4 d1 execute shop-downloads --remote --command "UPDATE trust_wet SET vault_status = 'vaulted', vault_path = '$P', vaulted_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), photo = NULL WHERE serial = '$s'" >/dev/null
+            echo "$s saved encrypted ($(stat -c %s bundle.tar.age) bytes)"
             rm -f bundle.tar.age b64.txt body.json name.txt
           done
