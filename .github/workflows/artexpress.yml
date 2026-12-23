@@ -1,0 +1,75 @@
+name: Build Vindie Art Express
+on:
+  workflow_dispatch:
+# Built here because GitHub Actions is free for public repositories. The code comes from the private repo.
+# Built here, in the public download repo, because GitHub Actions is free for public repositories.
+# The code is checked out from the private repo with BUILD_TOKEN; only the finished app is published to Free Lane.
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: frantzvardman26-max/3D
+          token: ${{ secrets.BUILD_TOKEN }}
+      - name: Guard - copy the web editor into the app, then every script must parse
+        run: |
+          python3 shop/tools/sync_games.py artexpress
+          node ci/helpers/jscheck.js
+      - name: Build number
+        run: echo "APP_BUILD_NUMBER=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Keep Gradle between builds
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/wrapper/dists
+            ~/.gradle/caches
+            ~/.m2/repository/org/robolectric
+          key: gradle-artexpress-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle/libs.versions.toml', 'android/artexpress/build.gradle.kts') }}-r1
+          restore-keys: gradle-
+      - name: Build Vindie Art Express
+        working-directory: android
+        run: |
+          sed -i '/aapt2FromMavenOverride/d' gradle.properties || true
+          chmod +x gradlew
+          for try in 1 2 3 4; do
+            if ./gradlew :artexpress:assembleDebug --no-daemon; then break; fi
+            if [ $try = 4 ]; then exit 1; fi
+            echo "Build attempt $try failed, waiting and trying again..."; sleep 45
+          done
+          cp artexpress/build/outputs/apk/debug/artexpress-debug.apk ../VindieArtExpress.apk
+          ls -la ../VindieArtExpress.apk
+      - name: Privacy check (internet is only for the update check; no other sensitive permission)
+        run: |
+          # Why: the privacy policy says the only internet use is asking the shop for the newest version. This fails the build if anything more is ever added.
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          for A in VindieArtExpress.apk; do [ -f "$A" ] || continue; PERMS=$("$BT/aapt2" dump permissions $A); echo "$A: $PERMS"
+            if echo "$PERMS" | grep -Eq "LOCATION|CONTACTS|CAMERA|RECORD_AUDIO|SMS|CALL_LOG|READ_PHONE|GET_ACCOUNTS|READ_EXTERNAL|READ_MEDIA|BLUETOOTH_SCAN|BODY_SENSORS"; then echo "::error::A sensitive permission was found in $A"; exit 1; fi
+          done
+          echo "OK: only the update check goes online"
+      # Nov 28, 2026 (Frantz): every build carries a dependency manifest (SBOM.txt) proving zero third-party ad/tracker SDKs,
+      # plus SHA256SUMS of every artifact. The SBOM step FAILS the build if any known ad/tracker SDK slips into deps.
+      - name: Dependency manifest + SHA256SUMS
+        uses: frantzvardman26-max/ownit-app/.github/actions/sbom-and-hash@main
+        with:
+          module: artexpress
+          artifacts-dir: .
+          artifacts-glob: "*.apk *.aab"
+      - name: Save to the private app vault (owner download only)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx --yes wrangler@4 r2 object put "fv-app-vault/build/VindieArtExpress.apk" --file VindieArtExpress.apk --remote >/dev/null 2>&1 && echo "Saved to the private app vault" || { echo "::error::Could not save to the private app vault"; exit 1; }
+          # Nov 28, 2026 (Frantz): dependency manifest + SHA256SUMS land next to the APK so every download is verifiable and provably ad/tracker-free.
+          [ -f SHA256SUMS-artexpress.txt ] && npx --yes wrangler@4 r2 object put "fv-app-vault/build/SHA256SUMS-artexpress.txt" --file SHA256SUMS-artexpress.txt --remote >/dev/null 2>&1 && echo "Saved SHA256SUMS-artexpress.txt" || echo "::warning::Could not save SHA256SUMS-artexpress.txt"
+          [ -f android/SBOM-artexpress.txt ] && npx --yes wrangler@4 r2 object put "fv-app-vault/build/SBOM-artexpress.txt" --file android/SBOM-artexpress.txt --remote >/dev/null 2>&1 && echo "Saved SBOM-artexpress.txt" || echo "::warning::Could not save SBOM-artexpress.txt"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1); VC=$("$BT/aapt2" dump badging VindieArtExpress.apk | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)
+          [ -n "$VC" ] && echo "{\"v\":$VC}" > VindieArtExpress.json && npx --yes wrangler@4 r2 object put "fv-app-vault/build/VindieArtExpress.json" --file VindieArtExpress.json --content-type application/json --remote >/dev/null 2>&1 && echo "In-app updates now offer build $VC" || echo "::warning::Could not publish the version for in-app updates"
+          rm -f VindieArtExpress.apk

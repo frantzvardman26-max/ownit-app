@@ -47,6 +47,7 @@ jobs:
           check safepocket android/safepocket $SHARED
           check crownrush android/crownrush $SHARED shop/site/play shop/site/music/mythics.js shop/site/music/cloud.js shop/site/music/menufx.js
           check cave android/cave $SHARED shop/site/cave shop/site/music/mythics.js shop/site/music/cloud.js shop/site/music/menufx.js
+          check artexpress android/artexpress $SHARED shop/site/art
           check giants android/giants $SHARED shop/site/giants shop/site/music/mythics.js shop/site/music/cloud.js shop/site/music/menufx.js
           check monkey android/monkey $SHARED shop/site/monkey shop/site/music/mythics.js shop/site/music/cloud.js shop/site/music/menufx.js
           check vdc android/vdc $SHARED shop/site/vdc shop/site/music/mythics.js shop/site/music/cloud.js shop/site/music/menufx.js
