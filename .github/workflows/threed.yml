@@ -73,6 +73,11 @@ jobs:
       - name: Use the engine library built from source
         run: |
           cp engine-out/libai-chat.so android/lib/src/main/jniLibs/arm64-v8a/libai-chat.so
+          # 3D must open: every engine function the app calls has to be reachable in the library.
+          for f in init load prepare systemInfo benchModel processSystemPrompt processUserPrompt generateNextToken unload shutdown; do
+            "$NDK_DIR"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf --dyn-syms engine-out/libai-chat.so | grep -q " Java_com_arm_aichat_internal_InferenceEngineImpl_${f}$" \
+              || { echo "::error::The engine library is missing $f"; exit 1; }
+          done; echo "all 10 engine functions are in the library"
           grep -c "take back whatever part" android/lib/src/main/cpp/ai_chat.cpp >/dev/null && echo "engine source has the long-chat fix"
           ls -la android/lib/src/main/jniLibs/arm64-v8a/
       - name: Build 3D
