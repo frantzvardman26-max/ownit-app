@@ -167,3 +167,34 @@ jobs:
             echo "NFT #$i saved encrypted ($(stat -c %s bundle.tar.age) bytes)"
             rm -f bundle.tar.age b64.txt body.json name.txt
           done
+      # Master Portfolio (/trust/portfolio/): bring in anything the Trust holds that isn't a token yet, link and sign
+      # each new token with the Trust's registry key, then seal every token not yet vaulted into one encrypted file in
+      # the vault and mark them vaulted. Runs every time; exits quickly when nothing is new.
+      - uses: actions/checkout@v5
+        with:
+          repository: frantzvardman26-max/3D
+          token: ${{ secrets.BUILD_TOKEN }}
+          path: pf
+          sparse-checkout: |
+            shop/tools/portfolio_ci.mjs
+            shop/site/functions/api/trust/_ledger.js
+            shop/site/functions/api/_assets.json
+            vault/recipient.txt
+          sparse-checkout-cone-mode: false
+      - name: Master Portfolio — tokenize, sign and seal into the vault
+        run: |
+          set -euo pipefail
+          rm -rf pfout portfolio.env
+          node --experimental-detect-module pf/shop/tools/portfolio_ci.mjs pf/shop/site/functions/api/_assets.json pfout
+          [ -f portfolio.env ] || exit 0
+          . ./portfolio.env
+          command -v age >/dev/null || sudo apt-get install -y -qq age >/dev/null
+          P="vault/portfolio/$(date -u +%Y-%m-%d)-tokens-$FIRST-to-$LAST.tar.age"
+          tar -czf pf.tar.gz -C pfout . && age -R pf/vault/recipient.txt -o pf.tar.age pf.tar.gz && shred -u pf.tar.gz pfout/tokens.jsonl && rm -rf pfout
+          SHA=$(gh api "repos/frantzvardman26-max/3D/contents/$P" -q .sha 2>/dev/null || true)
+          base64 -w0 pf.tar.age > b64.txt
+          jq -n --arg m "Vault: portfolio tokens $FIRST to $LAST (encrypted)" --rawfile c b64.txt --arg s "$SHA" '{message:$m, content:$c, committer:{name:"Frantz Vardman", email:"frantzvardman26-max@users.noreply.github.com"}} + (if $s == "" then {} else {sha:$s} end)' > body.json
+          gh api -X PUT "repos/frantzvardman26-max/3D/contents/$P" --input body.json -q .content.path >/dev/null
+          npx --yes wrangler@4 d1 execute shop-downloads --remote --command "UPDATE portfolio_tokens SET vault_path = '$P', vaulted_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE seq <= $MAX AND token IS NOT NULL AND vault_path IS NULL" >/dev/null
+          echo "$COUNT tokens ($FIRST to $LAST) saved encrypted ($(stat -c %s pf.tar.age) bytes)"
+          rm -f pf.tar.age b64.txt body.json portfolio.env
