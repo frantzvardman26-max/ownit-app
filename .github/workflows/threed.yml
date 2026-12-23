@@ -48,7 +48,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: engine-out/libai-chat.so
-          key: engine-${{ hashFiles('android/lib/src/main/cpp/**', 'third_party/llama.cpp/CMakeLists.txt', 'third_party/llama.cpp/cmake/**', 'third_party/llama.cpp/include/**', 'third_party/llama.cpp/src/**', 'third_party/llama.cpp/common/**', 'third_party/llama.cpp/ggml/**', 'third_party/llama.cpp/vendor/**') }}-r1
+          key: engine-${{ hashFiles('android/lib/src/main/cpp/**', 'third_party/llama.cpp/CMakeLists.txt', 'third_party/llama.cpp/cmake/**', 'third_party/llama.cpp/include/**', 'third_party/llama.cpp/src/**', 'third_party/llama.cpp/common/**', 'third_party/llama.cpp/ggml/**', 'third_party/llama.cpp/vendor/**') }}-r3
       - name: Build the engine library from source
         if: steps.engine.outputs.cache-hit != 'true'
         run: |
@@ -56,11 +56,20 @@ jobs:
           cmake --version | head -1
           cmake -S android/lib/src/main/cpp -B engine-build -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-33 -DANDROID_STL=c++_shared -DCMAKE_BUILD_TYPE=Release
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-33 -DANDROID_STL=c++_shared -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16
           cmake --build engine-build --target ai-chat -j "$(nproc)"
           mkdir -p engine-out && cp engine-build/libai-chat.so engine-out/
           "$NDK_DIR"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip --strip-unneeded engine-out/libai-chat.so
           ls -la engine-out/
+          # One library holds the whole engine: it may need only Android's own libraries and the packed libc++_shared.so.
+          R="$NDK_DIR"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf
+          "$R" -d engine-out/libai-chat.so | grep NEEDED
+          bad=$("$R" -d engine-out/libai-chat.so | grep NEEDED | grep -oE '\[[^]]+\]' | tr -d '[]' | grep -vE '^(libc|libm|libdl|liblog|libandroid|libc\+\+_shared)\.so$' || true)
+          [ -z "$bad" ] || { echo "::error::The engine library needs $bad"; exit 1; }
+          # Same speed as before: the fast dot-product instructions phones use for the AI's math must be in it.
+          n=$("$NDK_DIR"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objdump -d --no-show-raw-insn engine-out/libai-chat.so | grep -cE '\s(sdot|udot)\s' || true)
+          echo "dot-product instructions: $n"; [ "${n:-0}" -gt 100 ] || { echo "::error::The engine library was built without the fast dot-product instructions"; exit 1; }
       - name: Use the engine library built from source
         run: |
           cp engine-out/libai-chat.so android/lib/src/main/jniLibs/arm64-v8a/libai-chat.so
