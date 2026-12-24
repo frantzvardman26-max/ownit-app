@@ -19,6 +19,34 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       GH_TOKEN: ${{ secrets.BUILD_TOKEN }}
     steps:
+      # NFT inbox: an NFT dropped into nft-inbox/<name>/ in the private repo (nft.json + image.jpg) is made here the same
+      # way the NFT page makes one (signed, journaled, tokenized, queued for the vault), then the plain inbox copy is
+      # removed from the repo. Exits in seconds when the inbox is empty.
+      - uses: actions/checkout@v5
+        with:
+          repository: frantzvardman26-max/3D
+          token: ${{ secrets.BUILD_TOKEN }}
+          path: nf
+          sparse-checkout: |
+            nft-inbox/
+            shop/tools/nft_ci.mjs
+            shop/site/functions/api/trust/_journal.js
+            shop/site/functions/api/_assets.json
+          sparse-checkout-cone-mode: false
+      - name: NFT inbox (make each NFT and queue it for the vault)
+        run: |
+          set -euo pipefail
+          rm -f nft-done.txt
+          node --experimental-detect-module nf/shop/tools/nft_ci.mjs nf
+          [ -s nft-done.txt ] || exit 0
+          while read -r d; do
+            for f in $(cd nf && git ls-files "$d"); do
+              SHA=$(gh api "repos/frantzvardman26-max/3D/contents/$f" -q .sha)
+              gh api -X DELETE "repos/frantzvardman26-max/3D/contents/$f" -f message="NFT inbox: $d made; plain copy removed" -f sha="$SHA" \
+                -f "committer[name]=Frantz Vardman" -f "committer[email]=frantzvardman26-max@users.noreply.github.com" >/dev/null
+            done
+            echo "removed $d from the inbox"
+          done < nft-done.txt
       - name: Anything waiting for the vault?
         id: q
         run: |
