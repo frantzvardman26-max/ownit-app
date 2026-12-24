@@ -39,14 +39,14 @@ jobs:
           rm -f nft-done.txt
           node --experimental-detect-module nf/shop/tools/nft_ci.mjs nf
           [ -s nft-done.txt ] || exit 0
-          while read -r d; do
+          while read -r d; do [ -n "$d" ] || continue
             for f in $(cd nf && git ls-files "$d"); do
               SHA=$(gh api "repos/frantzvardman26-max/3D/contents/$f" -q .sha)
               gh api -X DELETE "repos/frantzvardman26-max/3D/contents/$f" -f message="NFT inbox: $d made; plain copy removed" -f sha="$SHA" \
                 -f "committer[name]=Frantz Vardman" -f "committer[email]=frantzvardman26-max@users.noreply.github.com" >/dev/null
             done
             echo "removed $d from the inbox"
-          done < nft-done.txt
+          done < <(cat nft-done.txt; echo)
       - name: Anything waiting for the vault?
         id: q
         run: |
