@@ -47,7 +47,9 @@ jobs:
           NAME=$(gh api "repos/k2-fsa/sherpa-onnx/releases/tags/v$SHERPA" -q '.assets[].name' | grep -E 'android\.tar\.bz2$' | grep -viE 'static|rknn|qnn|ascend|wear' | head -1)
           echo "engine archive: $NAME"; [ -n "$NAME" ] || { gh api "repos/k2-fsa/sherpa-onnx/releases/tags/v$SHERPA" -q '.assets[].name' | grep -i android; exit 1; }
           curl -fsSL --retry 4 -o "$T/libs.tar.bz2" "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$SHERPA/$NAME"
-          tar xjf "$T/libs.tar.bz2" -C "$T"; mkdir -p "$R/jniLibs/arm64-v8a"; cp $(find "$T" -path '*arm64-v8a/*.so') "$R/jniLibs/arm64-v8a/"
+          tar xjf "$T/libs.tar.bz2" -C "$T"
+          # 64-bit and 32-bit ARM (32-bit tablets couldn't install Rex at all before Dec 28); Android installs only the matching one
+          for ABI in arm64-v8a armeabi-v7a; do mkdir -p "$R/jniLibs/$ABI"; L=$(find "$T" -path "*/$ABI/*.so"); [ -n "$L" ] || { echo "::error::engine has no $ABI libraries"; exit 1; }; cp $L "$R/jniLibs/$ABI/"; done
           curl -fsSL --retry 4 -o "$T/model.tar.bz2" "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$MODEL.tar.bz2"
           tar xjf "$T/model.tar.bz2" -C "$T"; mkdir -p "$R/assets/pocket"
           for f in lm_flow.int8.onnx lm_main.int8.onnx encoder.onnx decoder.int8.onnx text_conditioner.onnx vocab.json token_scores.json; do cp "$(find "$T" -name "$f" | head -1)" "$R/assets/pocket/"; done
@@ -66,6 +68,7 @@ jobs:
           cp rexvoice/build/outputs/apk/debug/rexvoice-debug.apk ../RexVoice.apk
           ls -la ../RexVoice.apk
           unzip -l ../RexVoice.apk | grep -E 'pocket/|libsherpa' || { echo '::error::Voice model or engine missing from the APK'; exit 1; }
+          for ABI in arm64-v8a armeabi-v7a; do unzip -l ../RexVoice.apk | grep -q "lib/$ABI/libsherpa-onnx-jni.so" || { echo "::error::engine for $ABI missing from the APK"; exit 1; }; done
       - name: Tests (screens on a simulated phone)
         working-directory: android
         run: |
