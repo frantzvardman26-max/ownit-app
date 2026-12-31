@@ -47,7 +47,7 @@ jobs:
           # a build step reading another file.)
           PATTERNS='^(com\.google\.android\.gms:play-services-ads|com\.google\.android\.ads|com\.google\.ads|com\.facebook\.android:audience-network|com\.flurry\.android|com\.mixpanel\.android|com\.segment\.analytics|com\.amplitude:android|com\.appsflyer:|com\.adjust\.sdk:|com\.unity3d\.ads:|com\.ironsource\.sdk:|com\.applovin:|com\.chartboost:|com\.vungle:|com\.inmobi\.ads:|com\.criteo\.publisher:|com\.my\.target:|com\.startapp:)'
 
-          MODULES="ownit leadhunter safepocket crownrush purebeats signalfire clearcheck rexvoice freelane lovly reclaim safetospend bayouburger panel giants cave monkey vdc authenticator vindieid posthub vindie palm vindienews shopapp vindievpn jfstudios vindiemaps vindiebrowser msvassociation playerhq vindiekeys vindierecord app"
+          MODULES="ownit leadhunter safepocket crownrush purebeats signalfire clearcheck rexvoice freelane lovly reclaim safetospend bayouburger panel giants cave monkey vdc authenticator vindieid vindie palm vindienews shopapp vindievpn jfstudios vindiemaps vindiebrowser msvassociation playerhq vindiekeys vindierecord app"
 
           REPORT="$RUNNER_TEMP/regression-report.md"
           : > "$REPORT"

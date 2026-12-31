@@ -1,5 +1,5 @@
-name: Post Hub scheduler (posts what's due, every hour)
-# Calls the shop's Post Hub. It only posts things Frantz already scheduled in the control panel, each once.
+name: Shop scheduler (every hour, scheduled posts and Vindie Plus reminders)
+# Calls the shop's scheduler. It only posts things Frantz already scheduled, each once. (The Post Hub app was retired Dec 30, 2026.)
 # No secrets needed and nothing personal in this log: the reply is just counts.
 on:
   schedule:
